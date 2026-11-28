@@ -150,6 +150,7 @@ class Progress extends ChangeNotifier {
     _week = p.getString('weeklyWeek') ?? '';
     _roll(now ?? DateTime.now());
     await _save(p);
+    notifyListeners();
   }
 
   /// يوم جديد أو أسبوع جديد: التحديات تبدأ من الصفر

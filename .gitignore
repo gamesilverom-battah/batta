@@ -18,3 +18,8 @@ tools/voices/aslam_take1.wav
 server-test.log
 tools/voices/*_raw.mp3
 server/data/
+
+# مفاتيح التوقيع وكلماتها: ما تنرفع أبد
+*.jks
+*.keystore
+key.properties

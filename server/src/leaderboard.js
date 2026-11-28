@@ -7,6 +7,7 @@ const path = require('path');
 
 const TZ_HOURS = 4; // توقيت الخليج (عمان والإمارات)
 const REFRESH_HOURS = 3;
+const MAX_DAY = 10000; // أعلى خبرة ممكنة باليوم (مباراة كل 8 دقايق طول اليوم ~60 خبرة)
 const TOP = 100; // كم لاعب ينرسل بالقائمة
 
 // اليوم والأسبوع بتوقيت الخليج (الأسبوع يبدأ الأحد، مثل التحديات بالتطبيق)
@@ -54,10 +55,17 @@ function createBoard({ file, now = () => Date.now() } = {}) {
     const p = players[fc] || {};
     players[fc] = {
       name, char: char || p.char || null,
-      day: Number.isFinite(xpDay) ? xpDay : 0, dayKey: dayKey(t),
-      week: Number.isFinite(xpWeek) ? xpWeek : 0, weekKey: weekKey(t),
+      day: Math.min(Number.isFinite(xpDay) ? xpDay : 0, MAX_DAY), dayKey: dayKey(t),
+      week: Math.min(Number.isFinite(xpWeek) ? xpWeek : 0, MAX_DAY * 7), weekKey: weekKey(t),
     };
     save();
+  }
+
+  /// حساب انمسح: ينشال من المتصدرين على طول
+  function remove(fc) {
+    if (!players[fc]) return;
+    delete players[fc];
+    refresh();
   }
 
   /// نحسب القائمة من جديد (كل 3 ساعات)
@@ -103,7 +111,7 @@ function createBoard({ file, now = () => Date.now() } = {}) {
     return () => clearTimeout(timer);
   }
 
-  return { update, refresh, view, schedule, get players() { return players; } };
+  return { update, remove, refresh, view, schedule, get players() { return players; } };
 }
 
 module.exports = { createBoard, nextRefresh, dayKey, weekKey };

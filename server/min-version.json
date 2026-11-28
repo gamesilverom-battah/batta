@@ -1,0 +1,5 @@
+{
+  "web": { "min": "" },
+  "android": { "min": "", "url": "" },
+  "ios": { "min": "", "url": "" }
+}

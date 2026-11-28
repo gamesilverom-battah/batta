@@ -8,6 +8,10 @@ const { WebSocketServer } = require('ws');
 const E = require('./engine');
 const Bot = require('./bot');
 const { createBoard } = require('./leaderboard');
+const { badName } = require('./names');
+const { createAccounts } = require('./accounts');
+const { createVersions } = require('./versions');
+const { createVerifier, createApple } = require('./idtoken');
 
 const PORT = Number(process.env.PORT ?? 8080);
 const BOT_DELAY_MS = Number(process.env.BOT_DELAY_MS ?? 900);
@@ -21,6 +25,7 @@ const TRUMP_MS = Number(process.env.TRUMP_MS ?? 10000); // وقت اختيار �
 const SEARCH_MS = Number(process.env.SEARCH_MS ?? 90000); // أقصى وقت بحث عن لاعبين، وبعدها البوتات تكمّل
 const SUB_AFTER_MS = Number(process.env.SUB_AFTER_MS ?? 120000); // لاعب أونلاين فصل: بعد دقيقتين ندوّر بديل (والبوت يلعب مكانه من أول ما يفصل)
 const CANCEL_MS = Number(process.env.CANCEL_MS ?? 120000); // كل اللاعبين فصلوا: بعد دقيقتين ينلغي الدور (خسارة للكل)
+const PING_MS = Number(process.env.PING_MS ?? 10000); // فحص الاتصال: اللي ما يرد لين الفحص الجاي ينحسب فاصل (10 لين 20 ثانية)
 const NAME_MAX = 10; // أطول اسم (حروف وأرقام ومسافات ورموز)
 
 // الشخصيات: البوت ياخذ اسم الشخصية، واللاعب ياخذ وجهها ويبقى اسمه
@@ -43,6 +48,131 @@ const CHARACTERS = [
 // المتصدرين: ينحفظون بملف (DATA_DIR)، والقائمة تنحسب كل 3 ساعات
 const board = createBoard({ file: path.join(process.env.DATA_DIR || path.join(__dirname, '..', 'data'), 'leaderboard.json') });
 board.schedule();
+
+const versions = createVersions();
+/// نسخته قديمة: ما يبدأ أونلاين (واللي بدور شغّال يكمله)
+function refuseOld(ws, msg) {
+  const u = versions.outdated(msg);
+  if (!u) return false;
+  // النسخ القديمة ما تعرف رسالة update، فتطلع لها رسالة خطأ عادية
+  send(ws, u.os ? { t: 'update', ...u } : { t: 'error', msg: 'حدّث اللعبة لآخر نسخة عشان تلعب أونلاين' });
+  return true;
+}
+
+// ---------- الحسابات ----------
+// المعرّفات المسموحة من app/client-ids.json (نفس ملف بناء التطبيق، مو سرية).
+// GOOGLE_CLIENT_IDS / APPLE_CLIENT_IDS تغلب عليها (مفصولة بفاصلة، وفاضية = مقفول)
+// TEST_LOGIN=1: دخول تجريبي للتطوير بس، وما يشتغل أبد إذا فيه معرّفات حقيقية
+const DATA_DIR = process.env.DATA_DIR || path.join(__dirname, '..', 'data');
+const ids = (v) => String(v || '').split(',').map((s) => s.trim()).filter(Boolean);
+const CLIENT_IDS = (() => {
+  try { return JSON.parse(fs.readFileSync(path.join(__dirname, '../../app/client-ids.json'), 'utf8')); } catch { return {}; }
+})();
+const AUDIENCES = { google: ids(process.env.GOOGLE_CLIENT_IDS ?? CLIENT_IDS.GOOGLE_SERVER_CLIENT_ID), apple: ids(process.env.APPLE_CLIENT_IDS) };
+const TEST_LOGIN = process.env.TEST_LOGIN === '1' && !AUDIENCES.google.length && !AUDIENCES.apple.length;
+const verifyId = createVerifier({ audiences: AUDIENCES });
+const apple = createApple({
+  teamId: process.env.APPLE_TEAM_ID, keyId: process.env.APPLE_KEY_ID,
+  privateKey: process.env.APPLE_KEY_FILE ? fs.readFileSync(process.env.APPLE_KEY_FILE, 'utf8') : null,
+});
+const accounts = createAccounts({
+  file: path.join(DATA_DIR, 'accounts.json'), cleanName: (n) => cleanName(n), chars: CHARACTERS.map((c) => c.id), apple,
+  onPurge: (a) => { const fc = a.save?.friendCode; if (fc) { board.remove(fc); forgetReports(fc); } },
+});
+const online = new Map(); // حساب -> { ws, session }: جهاز واحد بس بنفس الوقت
+function accountJob() {
+  try { accounts.backup(); } catch (e) { console.error('backup failed', e.message); }
+  accounts.purge().catch((e) => console.error('purge failed', e.message));
+}
+setTimeout(accountJob, 5000).unref();
+setInterval(accountJob, 3600e3).unref();
+
+/// الحساب مفتوح على جهاز ثاني؟ (نفس الجلسة تاخذ مكان اتصالها القديم: النت انقطع ورجع)
+function busy(a, session, ws) {
+  const o = online.get(a.id);
+  if (!o || o.ws === ws || o.ws.readyState !== o.ws.OPEN) return false;
+  if (session && o.session === session) { o.ws.ctx.account = null; return false; }
+  return true;
+}
+function bind(ws, a, session) {
+  online.set(a.id, { ws, session });
+  ws.ctx.account = a;
+  ws.ctx.session = session;
+}
+function unbind(ws) {
+  const a = ws.ctx.account;
+  if (a && online.get(a.id)?.ws === ws) online.delete(a.id);
+  ws.ctx.account = null;
+}
+const accountInfo = (a, extra) => ({ t: 'account', ok: true, rev: a.rev, save: a.save, deleteAt: a.deleteAt, providers: Object.keys(a.providers), ...extra });
+
+async function login(ws, msg) {
+  const ctx = ws.ctx;
+  ctx.logins = (ctx.logins || 0) + 1;
+  if (ctx.logins > 10) return send(ws, { t: 'account', ok: false, error: 'failed' });
+  const nonce = ctx.nonce;
+  ctx.nonce = null; // مرة وحدة
+  let sub, aud;
+  try {
+    if (msg.provider === 'test') {
+      if (!TEST_LOGIN || !/^[a-z0-9]{1,20}$/.test(msg.idToken || '')) throw new Error('test login off');
+      sub = msg.idToken;
+    } else ({ sub, aud } = await verifyId(msg.provider, msg.idToken, nonce));
+  } catch (e) {
+    console.error('login refused', String(msg.provider).slice(0, 10), e.message);
+    return send(ws, { t: 'account', ok: false, error: 'failed' });
+  }
+  if (ws.readyState !== ws.OPEN) return;
+  const { account: a, created } = accounts.login(msg.provider, sub);
+  if (busy(a, null, ws)) return send(ws, { t: 'account', ok: false, error: 'busy' });
+  unbind(ws);
+  const session = accounts.openSession(a);
+  bind(ws, a, session);
+  send(ws, accountInfo(a, { session, created, fresh: true }));
+  // Apple: نحتاج توكن عشان نلغي الربط لما ينحذف الحساب
+  if (msg.provider === 'apple' && apple && msg.authCode) {
+    try {
+      a.appleRefresh = await apple.exchange(String(msg.authCode), aud, msg.redirectUri && String(msg.redirectUri));
+      a.appleClient = aud;
+      accounts.save();
+    } catch (e) { console.error('apple exchange failed', e.message); }
+  }
+}
+
+function accountMessage(ws, msg) {
+  const ctx = ws.ctx;
+  if (msg.t === 'loginStart') {
+    ctx.nonce = crypto.randomBytes(24).toString('base64url');
+    return send(ws, { t: 'loginNonce', nonce: ctx.nonce });
+  }
+  if (msg.t === 'login') return login(ws, msg).catch((e) => { console.error(e); send(ws, { t: 'account', ok: false, error: 'failed' }); });
+  if (msg.t === 'resume') {
+    const a = accounts.resume(msg.session);
+    if (!a) return send(ws, { t: 'account', ok: false, error: 'session' }); // طلع من جهاز ثاني أو انحذف
+    if (busy(a, msg.session, ws)) return send(ws, { t: 'account', ok: false, error: 'busy' });
+    unbind(ws);
+    bind(ws, a, msg.session);
+    return send(ws, accountInfo(a, { fresh: false }));
+  }
+  const a = ctx.account;
+  if (!a) return send(ws, { t: 'account', ok: false, error: 'session' });
+  switch (msg.t) {
+    case 'accountSave': return send(ws, { t: 'accountSaved', ...accounts.put(a, msg.save, msg.rev) });
+    case 'logout':
+      accounts.closeSession(ctx.session);
+      unbind(ws);
+      return send(ws, { t: 'loggedOut' });
+    case 'deleteAccount': {
+      if (msg.confirm !== true) return;
+      const at = accounts.requestDelete(a);
+      unbind(ws);
+      return send(ws, { t: 'accountDeleting', at });
+    }
+    case 'cancelDelete':
+      accounts.cancelDelete(a);
+      return send(ws, accountInfo(a, { fresh: true }));
+  }
+}
 
 // دخول الغرفة المخصصة بالغوازي: 70% من مبالغ الأونلاين (الدور الكامل 160/400، والسريع 100/250)، والمضيف يختار
 const CUSTOM_STAKES = { 54: [112, 280], 34: [70, 175] };
@@ -95,6 +225,7 @@ function send(ws, msg) {
 }
 
 function lobbyInfo(room) {
+  for (const s of room.seats) if (s && !s.bot && s.ws?.ctx?.fc) s.fc = s.ws.ctx.fc; // يبقى حتى لو فصل (للبلاغ والحظر)
   return {
     t: 'room',
     code: room.code,
@@ -108,7 +239,7 @@ function lobbyInfo(room) {
     stake: room.stake ?? null, // الغرفة المخصصة: مبلغ الدخول (والفايز ياخذه وفوقه 70%)
     stakes: room.stake ? CUSTOM_STAKES[room.winScore] : null,
     // fc: كود الصداقة للاعب (عشان يقدر الباقين يضيفونه)
-    seats: room.seats.map((s) => s && { name: s.name, bot: s.bot, connected: s.bot || !!s.ws, char: s.char, level: s.bot ? undefined : s.ws?.ctx?.profile?.level /* البوت بدون مستوى */, fc: s.bot ? undefined : s.ws?.ctx?.fc, profile: s.bot ? undefined : s.ws?.ctx?.profile }),
+    seats: room.seats.map((s) => s && { name: s.name, bot: s.bot, connected: s.bot || !!s.ws, char: s.char, level: s.bot ? undefined : s.ws?.ctx?.profile?.level /* البوت بدون مستوى */, fc: s.bot ? undefined : s.fc, profile: s.bot ? undefined : s.ws?.ctx?.profile }),
   };
 }
 
@@ -209,6 +340,18 @@ function startSearched(room) {
 
 function seatOf(room, token) {
   return room.seats.findIndex((s) => s && s.token === token);
+}
+
+/// كم لاعب متصل بكل خيارات أونلاين («6-54-sig»...): اللي يلعبون أدوار أونلاين واللي يدوّرون
+function onlineCounts() {
+  const out = {};
+  for (const room of rooms.values()) {
+    const key = room.search || (running(room) && room.online);
+    if (!key) continue;
+    const n = room.seats.filter((s) => s && !s.bot && s.ws).length;
+    if (n) out[key] = (out[key] || 0) + n;
+  }
+  return out;
 }
 
 // ---------- الرجوع للدور والبديل ----------
@@ -340,14 +483,17 @@ function handle(ws, msg) {
   if (msg.profile && ctx.fc && ctx.name && ctx.profile && 'xpDay' in ctx.profile) {
     board.update(ctx.fc, { name: ctx.name, char: ctx.char, xpDay: ctx.profile.xpDay, xpWeek: ctx.profile.xpWeek });
   }
+  if (['loginStart', 'login', 'resume', 'accountSave', 'logout', 'deleteAccount', 'cancelDelete'].includes(msg.t)) return accountMessage(ws, msg);
   switch (msg.t) {
+    case 'counts': // كم لاعب أونلاين بكل خيارات (يلعبون + يدوّرون، بدون البوتات)
+      return send(ws, { t: 'counts', counts: onlineCounts() });
     case 'leaderboard': // القائمتين وترتيبي
       return send(ws, board.view(ctx.fc));
     case 'xp': // خبرتي تغيرت (بعد مباراة)، ينحفظ فوق
       return;
     case 'hello': // اتصال الحضور من القوائم
       ctx.presence = true;
-      return send(ws, { t: 'hello' });
+      return send(ws, { t: 'hello', update: versions.outdated(msg) ?? undefined, login: { google: !!AUDIENCES.google.length, apple: !!AUDIENCES.apple.length, test: TEST_LOGIN } });
     case 'friends': { // مين من أصدقائي متصل
       const online = {};
       for (const code of (Array.isArray(msg.list) ? msg.list : []).slice(0, 100)) {
@@ -362,11 +508,12 @@ function handle(ws, msg) {
       const to = cleanCode(msg.to);
       let sent = false;
       for (const c of wss.clients) {
-        if (c.ctx && c.ctx.fc === to && c.ctx.presence) { send(c, { t: 'invited', from: ctx.name || 'لاعب', code: room.code }); sent = true; }
+        if (c.ctx && c.ctx.fc === to && c.ctx.presence) { send(c, { t: 'invited', from: ctx.name || 'لاعب', fc: ctx.fc, code: room.code }); sent = true; }
       }
       return send(ws, { t: 'inviteSent', to, ok: sent });
     }
     case 'create': {
+      if (refuseOld(ws, msg)) return;
       const room = createRoom(E.PLAYERS, E.WIN_SCORE, msg.signals !== false);
       room.stake = CUSTOM_STAKES[room.winScore][0];
       const seat = newSeat(room, { name: cleanName(msg.name), ws, want: msg.char });
@@ -391,6 +538,7 @@ function handle(ws, msg) {
         send(ws, { t: 'joined', code: room.code, token: msg.token });
         return broadcast(room);
       }
+      if (refuseOld(ws, msg)) return;
       if (room.game) return send(ws, { t: 'error', msg: 'اللعبة بدأت' });
       if (room.search) return send(ws, { t: 'error', msg: 'ما فيه غرفة بهالكود' });
       const free = room.seats.findIndex((s) => !s);
@@ -402,6 +550,7 @@ function handle(ws, msg) {
       return broadcast(room);
     }
     case 'search': { // بحث عن لاعبين: 6 أو 4، من 54 أو 34
+      if (refuseOld(ws, msg)) return;
       const mode = Number(msg.mode), score = Number(msg.score);
       if (!E.MODES.includes(mode) || !E.WIN_SCORES.includes(score)) return send(ws, { t: 'error', msg: 'خيار غير معروف' });
       // اللي اختاروا «بدون إشارة» يلعبون مع بعض بس
@@ -464,6 +613,7 @@ function handle(ws, msg) {
       }
       return send(ws, { t: 'forfeited' });
     }
+    case 'report': return report(ws, msg); // بلاغ عن لاعب
     case 'subDecline': { // رفض يدخل الدور الشغّال
       const room = rooms.get(String(msg.code));
       const s = room && room.seats[Number(msg.seat)];
@@ -490,7 +640,7 @@ function handle(ws, msg) {
       const ch = want || (others.some((x) => x.char === s.char) ? freeCharacter(room) : CHARACTERS.find((c) => c.id === s.char));
       const seat = { name: cleanName(msg.name), token: crypto.randomUUID(), bot: false, ws, char: ch.id };
       room.seats[i] = seat;
-      emitAll(room, { t: 'seatEvent', kind: 'sub', seat: i, name: seat.name, old: s.name }); // تنبيه للباقين (يوصل قبل ما ينضم البديل)
+      emitAll(room, { t: 'seatEvent', kind: 'sub', seat: i, name: seat.name, old: s.name, fc: ctx.fc, oldFc: s.fc }); // تنبيه للباقين (يوصل قبل ما ينضم البديل)
       ctx.room = room; ctx.token = seat.token;
       send(ws, { t: 'joined', code: room.code, token: seat.token });
       if (actor(room.game) === i || room.paused) schedule(room);
@@ -604,8 +754,49 @@ function illegal(msg) {
   return e;
 }
 
+// ---------- البلاغات ----------
+// بلاغ عن لاعب (من بروفايله باللعب): ينحفظ بملف DATA_DIR/reports.jsonl، سطر لكل بلاغ
+const REPORT_REASONS = ['name', 'cheat', 'abuse', 'other'];
+const REPORTS_FILE = path.join(process.env.DATA_DIR || path.join(__dirname, '..', 'data'), 'reports.jsonl');
+function report(ws, msg) {
+  const ctx = ws.ctx, room = ctx.room;
+  const s = room && room.seats[Number(msg.seat)];
+  if (!s || s.bot || s.token === ctx.token || !REPORT_REASONS.includes(msg.reason)) return send(ws, { t: 'error', msg: 'ما انرسل البلاغ' });
+  // بلاغ واحد عن نفس اللاعب بنفس الاتصال، و10 بالكثير
+  ctx.reported ??= new Set();
+  if (!ctx.reported.has(s.token) && ctx.reported.size < 10) {
+    const line = { at: new Date().toISOString(), by: ctx.fc || null, target: s.fc || null, name: s.name, reason: msg.reason, room: room.code };
+    try {
+      fs.mkdirSync(path.dirname(REPORTS_FILE), { recursive: true });
+      fs.appendFileSync(REPORTS_FILE, JSON.stringify(line) + '\n');
+      ctx.reported.add(s.token);
+    } catch (e) {
+      console.error('report save failed', e.message);
+      return send(ws, { t: 'error', msg: 'ما انرسل البلاغ' });
+    }
+  }
+  send(ws, { t: 'reported' });
+}
+
+/// حساب انمسح: كوده واسمه ينشالون من البلاغات
+function forgetReports(fc) {
+  try {
+    if (!fs.existsSync(REPORTS_FILE)) return;
+    const out = fs.readFileSync(REPORTS_FILE, 'utf8').split('\n').filter(Boolean).map((l) => {
+      let r;
+      try { r = JSON.parse(l); } catch { return l; }
+      if (r.by === fc) r.by = null;
+      if (r.target === fc) { r.target = null; r.name = null; }
+      return JSON.stringify(r);
+    });
+    fs.writeFileSync(REPORTS_FILE + '.tmp', out.map((l) => l + '\n').join(''));
+    fs.renameSync(REPORTS_FILE + '.tmp', REPORTS_FILE);
+  } catch (e) { console.error('reports cleanup failed', e.message); }
+}
+
 function cleanName(name) {
-  return Array.from(String(name || 'لاعب').trim()).slice(0, NAME_MAX).join('').trim() || 'لاعب';
+  const n = Array.from(String(name || 'لاعب').trim()).slice(0, NAME_MAX).join('').trim();
+  return !n || badName(n) ? 'لاعب' : n; // الاسم المسيء ما يطلع لأحد
 }
 
 // اختياري: STATIC_DIR يخلي السيرفر يقدّم نسخة الويب من التطبيق (flutter build web)
@@ -614,7 +805,32 @@ const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.
   '.png': 'image/png', '.ico': 'image/x-icon', '.wasm': 'application/wasm', '.otf': 'font/otf', '.ttf': 'font/ttf', '.svg': 'image/svg+xml',
   '.wav': 'audio/wav', '.apk': 'application/vnd.android.package-archive' };
 
+// سياسة الخصوصية (إجبارية بالستورين). بريد التواصل من CONTACT_EMAIL
+const page = (name) => fs.readFileSync(path.join(__dirname, name), 'utf8').replaceAll('{{CONTACT}}', process.env.CONTACT_EMAIL || 'support@battah.app');
+const PAGES = { '/privacy': page('privacy.html'), '/delete-account': page('delete-account.html') };
 const server = http.createServer((req, res) => {
+  const route = (req.url || '').split('?')[0].replace(/\/$/, '');
+  if (Object.hasOwn(PAGES, route)) {
+    res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' });
+    return res.end(PAGES[route]);
+  }
+  // AdMob: يتأكد إن الإعلانات من حسابنا (على الدومين)
+  if (route === '/app-ads.txt') {
+    const pub = /^pub-\d{16}$/.test(CLIENT_IDS.ADMOB_PUBLISHER_ID || '') ? CLIENT_IDS.ADMOB_PUBLISHER_ID : null;
+    res.writeHead(pub ? 200 : 404, { 'content-type': 'text/plain; charset=utf-8' });
+    return res.end(pub ? `google.com, ${pub}, DIRECT, f08c47fec0942fa0\n` : '');
+  }
+  // Apple على أندرويد: ترجع هنا، ونرجعها للتطبيق
+  if (route === '/apple-callback' && req.method === 'POST') {
+    let body = '';
+    req.on('data', (d) => { body += d; if (body.length > 16384) req.destroy(); });
+    req.on('end', () => {
+      const q = new URLSearchParams(body).toString(); // نعيد ترميزه عشان ما ينحط شي ثاني بالرابط
+      res.writeHead(307, { location: `intent://callback?${q}#Intent;package=com.battah.game;scheme=signinwithapple;end` });
+      res.end();
+    });
+    return;
+  }
   if (!STATIC_DIR) {
     res.writeHead(200, { 'content-type': 'text/plain; charset=utf-8' });
     return res.end(`kout server ok - rooms: ${rooms.size}\n`);
@@ -623,13 +839,17 @@ const server = http.createServer((req, res) => {
   let file = path.join(STATIC_DIR, urlPath === '/' ? 'index.html' : urlPath);
   if (!file.startsWith(STATIC_DIR)) { res.writeHead(403); return res.end(); }
   if (!fs.existsSync(file) || fs.statSync(file).isDirectory()) file = path.join(STATIC_DIR, 'index.html');
-  res.writeHead(200, { 'content-type': MIME[path.extname(file)] || 'application/octet-stream' });
+  // ملفات اللعبة نفسها دايماً الجديدة (عشان «حدّث الصفحة» يجيب آخر نسخة)
+  const fresh = ['.html', '.js', '.json'].includes(path.extname(file)) ? { 'cache-control': 'no-cache' } : {};
+  res.writeHead(200, { 'content-type': MIME[path.extname(file)] || 'application/octet-stream', ...fresh });
   fs.createReadStream(file).pipe(res);
 });
-const wss = new WebSocketServer({ server });
+const wss = new WebSocketServer({ server, maxPayload: 64 * 1024 });
 
 wss.on('connection', (ws) => {
   ws.ctx = {};
+  ws.alive = true;
+  ws.on('pong', () => { ws.alive = true; });
   ws.on('message', (data) => {
     let msg;
     try { msg = JSON.parse(data); } catch { return send(ws, { t: 'error', msg: 'رسالة غير صالحة' }); }
@@ -639,6 +859,7 @@ wss.on('connection', (ws) => {
     }
   });
   ws.on('close', () => {
+    unbind(ws);
     const room = ws.ctx.room;
     if (!room) return;
     const i = seatOf(room, ws.ctx.token);
@@ -652,6 +873,15 @@ wss.on('connection', (ws) => {
   });
 });
 
+// النت انقطع فجأة (ما وصل إغلاق): نكتشفه بالفحص، وينقفل الاتصال مثل أي لاعب فصل
+setInterval(() => {
+  for (const ws of wss.clients) {
+    if (!ws.alive) { ws.terminate(); continue; }
+    ws.alive = false;
+    ws.ping();
+  }
+}, PING_MS).unref();
+
 // تنظيف الغرف المهجورة كل 10 دقائق
 setInterval(() => {
   const cutoff = Date.now() - 60 * 60 * 1000;
@@ -663,4 +893,7 @@ setInterval(() => {
 
 server.listen(PORT, () => console.log(`kout server listening on :${PORT}`));
 
-module.exports = { server, rooms, schedule, cleanName };
+// إعادة تشغيل السيرفر: نحفظ الحسابات قبل ما يقفل
+if (require.main === module) for (const sig of ['SIGTERM', 'SIGINT']) process.on(sig, () => { try { accounts.flush(); } catch (e) { console.error(e); } process.exit(0); });
+
+module.exports = { server, rooms, schedule, cleanName, accounts };

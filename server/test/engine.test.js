@@ -1015,3 +1015,40 @@ test('bot keeps its joker under a small mate trump when all opponents are out of
   s.tricks[0].cards[5].card = 'S-9';
   assert.notStrictEqual(Bot.decide(s, 0).card, 'H-9');
 });
+
+test('bot: discarding on a small-joker lead does not prove a player is out of trump', () => {
+  const s = E.createMatch({ khabis: 5 });
+  Object.assign(s, { phase: 'playing', trump: 'S', currentBid: 6, buyer: 2, greyPlayed: true, bluePlayed: false, trickNo: 3, turn: 0 });
+  s.hands[0] = [E.BLUE, 'S-4', 'S-10', 'H-2'];
+  s.played = [E.GREY, 'H-6', 'S-6', 'D-7', 'S-7', 'C-9'];
+  s.trick = [{ seat: 2, card: 'S-3' }, { seat: 3, card: 'H-5' }, { seat: 4, card: 'D-2' }, { seat: 5, card: 'C-4' }];
+  // 1 رمى غير الحكم بس على افتتاح الصغير (أي ورقة مسموحة): يمكن عنده حكم ويغلب زميله
+  s.tricks = [{ cards: [{ seat: 2, card: E.GREY }, { seat: 3, card: 'H-6' }, { seat: 4, card: 'S-6' }, { seat: 5, card: 'D-7' }, { seat: 0, card: 'S-7' }, { seat: 1, card: 'C-9' }], winner: 2 }];
+  // 1 يلعب بعده: يرفع على حكم زميله بدل ما يخليها
+  assert.strictEqual(Bot.decide(s, 0).card, 'S-10');
+});
+
+test('bot: against a bid of 8, on a trump opening the buyer\'s opponents keep the trump ace and the small joker', () => {
+  const s = E.createMatch({ khabis: 5 });
+  Object.assign(s, { phase: 'playing', trump: 'S', currentBid: 8, buyer: 1, greyPlayed: false, bluePlayed: false, trickNo: 0, played: [], tricks: [] });
+  const play = (seat, hand, trick) => { s.hands[seat] = hand; s.trick = trick; s.turn = seat; return Bot.decide(s, seat).card; };
+  // المفتتح (على يمين الشاري): أصغر حكم، مو الخال
+  assert.strictEqual(play(2, ['S-14', 'S-9', 'S-4', 'H-13'], []), 'S-4');
+  // اللي بعده: أصغر حكم، حتى لو الخال يغلب
+  assert.strictEqual(play(4, ['S-14', 'S-11', 'S-6', 'D-2'], [{ seat: 2, card: 'S-9' }, { seat: 3, card: 'S-10' }]), 'S-6');
+  // معه الجوكر الصغير والخال: الخال (مو الصغير)
+  assert.strictEqual(play(4, ['S-14', 'S-11', 'S-6', E.GREY, 'D-2'], [{ seat: 2, card: 'S-9' }, { seat: 3, card: 'S-10' }]), 'S-14');
+  assert.strictEqual(play(0, [E.GREY, 'S-14', 'S-7', 'C-3'], [{ seat: 2, card: 'S-9' }, { seat: 3, card: 'S-12' }, { seat: 4, card: 'S-2' }, { seat: 5, card: 'S-3' }]), 'S-14');
+  assert.strictEqual(play(2, [E.GREY, 'S-14', 'S-4', 'H-9'], []), 'S-14', 'المفتتح بعد');
+  // معه الصغير بدون الخال: أصغر حكم
+  assert.strictEqual(play(4, [E.GREY, 'S-12', 'S-6', 'D-2'], [{ seat: 2, card: 'S-9' }, { seat: 3, card: 'S-10' }]), 'S-6');
+  // ما عنده حكم: أصغر ورقة، بدون الجوكر الصغير
+  assert.strictEqual(play(4, [E.GREY, 'H-12', 'H-3', 'C-9'], [{ seat: 2, card: 'S-9' }, { seat: 3, card: 'S-10' }]), 'H-3');
+  // ما عنده إلا الخال والجوكرين: الخال (الكبير قبل الصغير يخسّر المباراة)
+  assert.strictEqual(play(4, ['S-14', E.GREY, E.BLUE], [{ seat: 2, card: 'S-9' }, { seat: 3, card: 'S-10' }]), 'S-14');
+  // زملاء الشاري ما تتغير عليهم: الشاري يقدر يرمي الخال
+  assert.strictEqual(play(3, ['S-14', 'S-5', 'H-2'], [{ seat: 2, card: 'S-9' }]), 'S-14');
+  // مو أول لمّة، أو مزايدة مو 8، أو افتتاح بغير الحكم: مثل قبل
+  s.currentBid = 7;
+  assert.strictEqual(play(4, ['S-14', 'S-6', 'D-2'], [{ seat: 2, card: 'S-9' }, { seat: 3, card: 'S-10' }]), 'S-14');
+});

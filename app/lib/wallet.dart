@@ -73,7 +73,7 @@ class Wallet extends ChangeNotifier {
 
   static const startBalance = 1000, dailyGift = 200;
   static const giftEvery = Duration(hours: 24); // الهدية تفتح بعد 24 ساعة من آخر ما استلمها اللاعب (كل لاعب بوقته)
-  static const adReward = 50, adsPerDay = 5; // جايزة مشاهدة إعلان، وكم إعلان بكل 24 ساعة
+  static const adReward = 75, adsPerDay = 5; // جايزة مشاهدة إعلان، وكم إعلان بكل 24 ساعة
   static const winBonus = 0.7; // الفايز يرجع له اللي حطه وفوقه 70%
 
   int balance = startBalance;
@@ -131,6 +131,7 @@ class Wallet extends ChangeNotifier {
     // دور كان شغال وانقفلت اللعبة: المبلغ يبقى لين يقرر يرجع (وإذا ما رجع يعتبر خسارة)
     if (_stakeRoom != null && p.getString('activeGame') == null) await _clearStake(p);
     await _save(p);
+    notifyListeners();
   }
 
   Future<void> _save([SharedPreferences? p]) async {

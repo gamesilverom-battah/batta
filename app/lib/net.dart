@@ -7,7 +7,10 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:web_socket_channel/web_socket_channel.dart';
 
 import 'i18n.dart';
+import 'main.dart' show appVersion;
+import 'bad_names.dart';
 import 'friends.dart';
+import 'local_practice.dart';
 import 'progress.dart';
 import 'wallet.dart';
 
@@ -97,6 +100,7 @@ class GameClient extends ChangeNotifier {
     serverUrl = defaultServerUrl();
     await p.remove('server');
     await p.remove('serverCustom');
+    notifyListeners();
   }
 
   static String defaultServerUrl() {
@@ -142,13 +146,45 @@ class GameClient extends ChangeNotifier {
   /// تغيير اسم (من الإعدادات أو التفضيلات): يحسب من التغييرات المجانية. يرجّع false إذا خلصت
   Future<bool> changeName(String value) async {
     final v = value.trim();
-    if (v.isEmpty || v == name) return false;
+    if (v.isEmpty || v == name || !nameOk(v)) return false;
     if (freeNameChangesLeft <= 0) return false;
     nameChangesUsed++;
     final p = await SharedPreferences.getInstance();
     await p.setInt('nameChanges', nameChangesUsed);
     await saveName(v);
     return true;
+  }
+
+  /// الاسم مسموح؟ وإلا تطلع له رسالة (ما ينحسب من التغييرات المجانية)
+  bool nameOk(String value) {
+    if (!badName(value)) return true;
+    notice = tr('هالاسم ما ينفع، اختر اسم ثاني');
+    notifyListeners();
+    return false;
+  }
+
+  /// بلاغ عن لاعب بمقعد (السيرفر يحفظه)
+  void report(int seat, String reason) => _send({'t': 'report', 'seat': seat, 'reason': reason});
+
+  /// حظر لاعب أو إلغاؤه: اسمه يختفي على طول
+  Future<void> setBlocked(String fc, bool on) async {
+    await Friends.instance.setBlocked(fc, on);
+    _maskBlocked();
+    notifyListeners();
+  }
+
+  // أسماء المحظورين ما تبين بأي مكان باللعب
+  void _maskBlocked() {
+    for (final s in seats.whereType<Map>()) {
+      s['realName'] ??= s['name'];
+      s['name'] = Friends.instance.isBlocked(s['fc'] as String?) ? tr('لاعب محظور') : s['realName'];
+    }
+  }
+
+  /// صفحة سياسة الخصوصية على سيرفر اللعبة
+  Uri get privacyUrl {
+    final u = Uri.parse(serverUrl);
+    return Uri(scheme: u.scheme == 'wss' ? 'https' : 'http', host: u.host, port: u.hasPort ? u.port : null, path: '/privacy');
   }
 
   /// اسم اللاعب (مثل الحساب): ينكتب أول مرة وينحفظ
@@ -162,6 +198,29 @@ class GameClient extends ChangeNotifier {
 
   /// اتصال الأصدقاء (الحضور): يبدأ أول ما يكون عندنا اسم
   void startFriends() => Friends.instance.start(url: serverUrl, name: name, char: char);
+
+  // ---------- التحديث الإجباري للأونلاين ----------
+  /// رقم النسخة والجهاز، ينرسلون مع كل دخول أونلاين
+  static Map<String, dynamic> get versionInfo => {
+        'v': appVersion,
+        'os': kIsWeb ? 'web' : switch (defaultTargetPlatform) { TargetPlatform.android => 'android', TargetPlatform.iOS => 'ios', _ => 'other' },
+      };
+
+  Map<String, dynamic>? oldVersion; // السيرفر قال نسختي قديمة: { os, min, url }
+  bool askUpdate = false; // رسالة «حدّث» مفتوحة
+
+  /// قبل أي دخول أونلاين: نسختي قديمة تطلع له الرسالة وما يدخل (التدريب مسموح)
+  bool needsUpdate() {
+    if (oldVersion == null) return false;
+    askUpdate = true;
+    notifyListeners();
+    return true;
+  }
+
+  void clearUpdate() {
+    askUpdate = false;
+    notifyListeners();
+  }
 
   // ---------- الرجوع للدور ----------
   // الدور الشغّال (أونلاين أو غرفة مخصصة) ينحفظ: لو فصل النت أو انقفلت اللعبة يقدر يرجع له
@@ -192,9 +251,19 @@ class GameClient extends ChangeNotifier {
   void checkRejoin() {
     final s = _saved;
     if (s == null || _checking || rejoinOffer != null || room != null) return;
-    _checking = true;
+    _checking = true; // يحاول لين يشبك النت (بدون حد)
     _open(() => _send({'t': 'rejoinCheck', 'code': s['code'], 'token': s['token']}));
   }
+
+  /// عنده دور ما قرر فيه: نسأله أول قبل ما يبدأ شي ثاني
+  bool _askFirst() {
+    if (_saved == null || room != null) return false;
+    checkRejoin();
+    return true;
+  }
+
+  // النت ممكن يكون انقطع والرسالة مفتوحة: نتصل من جديد ونرسل
+  void _sendOrOpen(Map<String, dynamic> msg) => connected ? _send(msg) : _open(() => _send(msg));
 
   /// «ارجع»: نفس المقعد والمبلغ
   void acceptRejoin() {
@@ -206,7 +275,7 @@ class GameClient extends ChangeNotifier {
     matchFromSearch = s['search'] == true;
     Wallet.instance.resume(code!, s['stake'] as int?);
     _savePrefs();
-    _send({'t': 'join', 'code': code, 'token': token, 'name': name, 'inGame': true, 'fc': Friends.instance.myCode, 'profile': Progress.instance.publicProfile()});
+    _sendOrOpen({'t': 'join', 'code': code, 'token': token, 'name': name, 'inGame': true, 'fc': Friends.instance.myCode, 'profile': Progress.instance.publicProfile()});
     notifyListeners();
   }
 
@@ -214,9 +283,8 @@ class GameClient extends ChangeNotifier {
   void declineRejoin() {
     final s = _saved;
     rejoinOffer = null;
-    if (s != null) _send({'t': 'forfeit', 'code': s['code'], 'token': s['token']});
+    if (s != null) _sendOrOpen({'t': 'forfeit', 'code': s['code'], 'token': s['token']}); // لما يرد «forfeited» ينقفل الاتصال
     _lostGame();
-    Future.delayed(const Duration(milliseconds: 300), _close);
     notifyListeners();
   }
 
@@ -232,6 +300,7 @@ class GameClient extends ChangeNotifier {
 
   void _close() {
     if (room != null) return; // دخل شي ثاني بنفس الاتصال
+    _checking = false;
     _wantConnection = false;
     _sub?.cancel();
     _ch?.sink.close();
@@ -266,6 +335,12 @@ class GameClient extends ChangeNotifier {
     if (room == null && s != null) _send({...s, 'noSub': true});
   }
 
+  /// رسالة تطلع فوق كل شي
+  void say(String text) {
+    notice = text;
+    notifyListeners();
+  }
+
   void clearNotice() {
     notice = null;
     notifyListeners();
@@ -284,10 +359,12 @@ class GameClient extends ChangeNotifier {
   bool matchFromSearch = false;
 
   Future<void> createRoom() async {
+    if (_askFirst()) return;
+    if (needsUpdate()) return;
     matchFromSearch = false;
     Wallet.instance.roomStake = null;
     await _savePrefs();
-    _open(() => _send({'t': 'create', 'name': name, 'char': ?char, 'fc': Friends.instance.myCode, 'profile': Progress.instance.publicProfile()}));
+    _open(() => _send({'t': 'create', ...versionInfo, 'name': name, 'char': ?char, 'fc': Friends.instance.myCode, 'profile': Progress.instance.publicProfile()}));
   }
 
   /// بحث عن لاعبين: mode 6 أو 4، و score هدف المباراة 54 أو 34
@@ -298,30 +375,48 @@ class GameClient extends ChangeNotifier {
   bool get roomSignals => room?['signals'] != false;
 
   Future<void> search(int mode, int score) async {
+    if (_askFirst()) return;
+    if (needsUpdate()) return;
     matchFromSearch = true;
     Wallet.instance.enterSearch();
     await _savePrefs();
-    final msg = {'t': 'search', 'mode': mode, 'score': score, 'signals': signalsOn, 'name': name, 'char': ?char, 'fc': Friends.instance.myCode, 'profile': Progress.instance.publicProfile()};
+    final msg = {'t': 'search', ...versionInfo, 'mode': mode, 'score': score, 'signals': signalsOn, 'name': name, 'char': ?char, 'fc': Friends.instance.myCode, 'profile': Progress.instance.publicProfile()};
     _lastSearch = msg;
     _open(() => _send(msg));
   }
 
-  /// تدريب مع البوتات بدون وقت
+  LocalPractice? _local;
+
+  /// تدريب مع البوتات بدون وقت: كله داخل الجهاز، فيشتغل بدون نت
   Future<void> practice(int mode) async {
+    // عنده دور معلّق: ينسأل أول إذا فيه نت. بدون نت يتدرّب عادي، وينسأل لما يطلع من التدريب
+    if (_saved != null && (connected || rejoinOffer != null)) return;
     matchFromSearch = false;
     Wallet.instance.roomStake = null;
-    await _savePrefs();
-    _open(() => _send({'t': 'practice', 'mode': mode, 'signals': signalsOn, 'name': name, 'char': ?char, 'fc': Friends.instance.myCode, 'profile': Progress.instance.publicProfile()}));
+    _checking = false;
+    _wantConnection = false; // لو كان يحاول يتصل
+    _sub?.cancel();
+    _ch?.sink.close();
+    _ch = null;
+    connecting = false;
+    error = null;
+    connected = true;
+    token = null;
+    code = 'practice-${DateTime.now().microsecondsSinceEpoch}';
+    _local?.dispose();
+    _local = LocalPractice(mode: mode, signals: signalsOn, code: code!, name: name, char: char, send: _onMessage)..start();
   }
 
   Future<void> joinRoom(String roomCode) async {
+    if (needsUpdate()) return;
+    _checking = false;
     matchFromSearch = false;
     Wallet.instance.roomStake = null;
     await _savePrefs();
     final p = await SharedPreferences.getInstance();
     // لو نفس الغرفة اللي كنا فيها، نرجع لمقعدنا
     final savedToken = p.getString('room') == roomCode ? p.getString('token') : null;
-    _open(() => _send({'t': 'join', 'code': roomCode, 'name': name, 'token': ?savedToken, 'char': ?char, 'fc': Friends.instance.myCode, 'profile': Progress.instance.publicProfile()}));
+    _open(() => _send({'t': 'join', ...versionInfo, 'code': roomCode, 'name': name, 'token': ?savedToken, 'char': ?char, 'fc': Friends.instance.myCode, 'profile': Progress.instance.publicProfile()}));
   }
 
   /// يحاول يتصل لين دقيقة ونص: سيرفر Render المجاني ينام إذا ما أحد يلعب، ويحتاج 30-60 ثانية يصحى
@@ -329,6 +424,8 @@ class GameClient extends ChangeNotifier {
   bool connecting = false;
 
   void _open(void Function() onOpen, {int attempt = 0}) {
+    _local?.dispose();
+    _local = null;
     _wantConnection = true;
     error = null;
     kicked = false;
@@ -355,7 +452,7 @@ class GameClient extends ChangeNotifier {
     }).catchError((_) {
       if (_ch != ch || !_wantConnection) return;
       // بالدور: يحاول لين يرجع النت (البوت يلعب مكانه وقتها)
-      if (attempt + 1 < _connectTries || (code != null && token != null && _saved != null)) {
+      if (attempt + 1 < _connectTries || _checking || (code != null && token != null && _saved != null)) {
         // نعيد المحاولة: كل محاولة تصحّي السيرفر لين يرد
         Future.delayed(const Duration(seconds: 3), () {
           if (_wantConnection && !connected && _ch == ch) _open(onOpen, attempt: attempt + 1);
@@ -372,6 +469,15 @@ class GameClient extends ChangeNotifier {
   void _onDone() {
     connected = false;
     notifyListeners();
+    if (_checking) {
+      // انقطع وقت السؤال: نسأل مرة ثانية
+      Future.delayed(const Duration(seconds: 2), () {
+        if (!_checking || connected || room != null) return;
+        _checking = false;
+        checkRejoin();
+      });
+      return;
+    }
     if (_wantConnection && code != null && token != null) {
       // إعادة الاتصال تلقائياً لنفس المقعد
       Future.delayed(const Duration(seconds: 2), () {
@@ -390,6 +496,7 @@ class GameClient extends ChangeNotifier {
         _savePrefs();
       case 'room':
         room = m;
+        _maskBlocked();
         // الغرفة المخصصة بالغوازي: نفس نظام الأونلاين (ينخصم مع بداية المباراة، والفايز ياخذه وفوقه 70%)،
         // واللي غوازيه ما تكفي ما يقدر يدخل (وإذا المضيف رفع المبلغ فوق رصيده يطلع)
         final stake = m['stake'] as int?;
@@ -412,8 +519,11 @@ class GameClient extends ChangeNotifier {
         _pending.add((view: m['view'] as Map<String, dynamic>, at: DateTime.now()));
         _drain();
         return;
+      case 'reported':
+        notice = tr('وصل بلاغك، شكراً لك');
       case 'signal':
         final seat = m['seat'] as int;
+        if (Friends.instance.isBlocked(seatInfo(seat)?['fc'] as String?)) break;
         var incoming = (m['suits'] as List).cast<String>();
         if (m['big'] == true) {
           slapPending.add(seat);
@@ -434,6 +544,11 @@ class GameClient extends ChangeNotifier {
         error = m['msg'] as String;
         // السيرفر رفض حركتي: نرجع للحالة الصحيحة
         if (_serverView != null) view = _serverView;
+      case 'update':
+        // السيرفر رفض الدخول لأن النسخة قديمة
+        oldVersion = m;
+        leave();
+        askUpdate = true;
       case 'kicked':
         kicked = true;
         leave();
@@ -456,11 +571,13 @@ class GameClient extends ChangeNotifier {
       case 'subOffer':
         subOffer = m;
       case 'seatEvent':
-        final who = m['name'] as String? ?? '';
+        String shown(Object? fc, Object? nm) => Friends.instance.isBlocked(fc as String?) ? tr('لاعب محظور') : '${nm ?? ''}';
+        final sub = m['kind'] == 'sub';
+        final who = shown(sub ? m['fc'] : seatInfo(m['seat'] as int)?['fc'], m['name']);
         final text = switch (m['kind']) {
           'gone' => trf('{0} فصل، والبوت يلعب مكانه', [who]),
           'back' => trf('{0} رجع للدور', [who]),
-          _ => trf('{0} دخل مكان {1}', [who, m['old'] ?? '']),
+          _ => trf('{0} دخل مكان {1}', [who, shown(m['oldFc'], m['old'])]),
         };
         final note = (text: text, at: DateTime.now());
         seatNote = note;
@@ -474,12 +591,22 @@ class GameClient extends ChangeNotifier {
         subOffer = null;
         _searchAgain();
       case 'forfeited':
-        break;
+        _close();
     }
     notifyListeners();
   }
 
-  void _send(Map<String, dynamic> msg) => _ch?.sink.add(jsonEncode(msg));
+  void _send(Map<String, dynamic> msg) {
+    final local = _local;
+    if (local == null) {
+      _ch?.sink.add(jsonEncode(msg));
+    } else {
+      // مثل السيرفر: الرد يجي بعد ما تبين حركتي
+      scheduleMicrotask(() {
+        if (_local == local) local.handle(msg);
+      });
+    }
+  }
 
   /// الحالات اللي وصلت تنطبق بالترتيب، وكل وحدة تنتظر لين يخلص أنميشن اللي قبلها
   void _drain() {
@@ -518,7 +645,7 @@ class GameClient extends ChangeNotifier {
     if (running && (_saved == null || _saved!['code'] != code)) {
       _saved = {'code': code, 'token': token, 'search': matchFromSearch, 'stake': Wallet.instance.roomStake};
       _saveGame();
-    } else if (!running && _saved != null) {
+    } else if (!running && _saved != null && _saved!['code'] == code) {
       _saved = null;
       _saveGame();
     }
@@ -607,8 +734,12 @@ class GameClient extends ChangeNotifier {
   void signal(List<String> suits) => _send({'t': 'signal', 'suits': suits});
 
   void leave() {
+    _checking = false;
     // طلع من دور شغّال: البوت يلعب مكانه، ويقدر يرجع (القائمة تسأله)
-    final keep = inRunningGame && _saved != null;
+    // والدور المعلّق يبقى إذا كان بالتدريب أو ما دخل شي
+    final keep = _saved != null && (inRunningGame || _local != null || room == null);
+    _local?.dispose();
+    _local = null;
     Wallet.instance.onLeave(keepStake: keep);
     if (!keep && _saved != null && !started) {
       _saved = null;

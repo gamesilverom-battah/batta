@@ -58,6 +58,19 @@ function decidePlay(state, seat) {
   let legal = E.legalCards(state, seat);
   // لا يرمي الكبير إذا بيخسّر فريقه المباراة
   if (E.blueLosesMatch(state, seat) && legal.length > 1) legal = legal.filter((c) => c !== E.BLUE);
+  // الخصم شاري 8 وأول لمّة انفتحت بحكم: خصوم الشاري ما يرمون خال الحكم ولا الجوكر الصغير، يرمون أصغر حكم.
+  // إلا إذا معه الجوكر الصغير والخال: يرمي الخال.
+  // ما عنده حكم: أصغر ورقة من غير الجوكر. ما عنده إلا الخال والجوكرين: الخال
+  const lead0 = state.trick[0];
+  if (lead0 && !E.isJoker(lead0.card) && lead0.card[0] === trump && state.trickNo === 0 && state.currentBid === 8 && E.teamOf(state.buyer) !== myTeam) {
+    const ace = `${trump}-14`;
+    if (hand.includes(E.GREY) && legal.includes(ace)) return ace;
+    const low = legal.filter((c) => !E.isJoker(c) && c[0] === trump && c !== ace);
+    if (low.length) return lowest(low, trump);
+    const rest = legal.filter((c) => !E.isJoker(c) && c !== ace);
+    if (rest.length) return lowest(rest, trump);
+    if (legal.includes(ace)) return ace;
+  }
 
   const mateWinning = state.trick.length > 0 && (() => {
     const w = E.trickWinner(state.trick, trump);
@@ -125,7 +138,7 @@ function decidePlay(state, seat) {
   if (state.trick.some((t) => t.card === E.GREY && t.seat !== seat && E.teamOf(t.seat) === myTeam) && legal.some((c) => c !== E.BLUE)) {
     legal = legal.filter((c) => c !== E.BLUE);
   }
-  // زميله ماسك اللمّة بحكم، والخصوم كلهم بان إنهم خلص حكمهم (رموا غير الحكم على افتتاح بحكم):
+  // زميله ماسك اللمّة بحكم، والخصوم كلهم بان إنهم خلص حكمهم (رموا غير الحكم على افتتاح بحكم، مو بالجوكر الصغير لأن افتتاحه ما يجبر أحد):
   // محد يقدر يغلب زميله، فما يرمي الجوكر حتى لو حكم زميله صغير
   // (إلا إذا لازم: خطر يخيس الكبير، أو آخر فرصة للصغير)
   if (mateWinning && hand.some(E.isJoker)) {
@@ -133,7 +146,7 @@ function decidePlay(state, seat) {
     const mateCard = state.trick.find((t) => t.seat === w).card;
     const oppSeats = Array.from({ length: state.players }, (_, s) => s).filter((s) => E.teamOf(s) !== myTeam);
     const trumpDone = (s) => [...(state.tricks || []).map((t) => t.cards), state.trick].some((cards) =>
-      cards.length && E.suitOf(cards[0].card, trump) === trump && cards.some((x) => x.seat === s && E.suitOf(x.card, trump) !== trump));
+      cards.length && !E.isJoker(cards[0].card) && cards[0].card[0] === trump && cards.some((x) => x.seat === s && E.suitOf(x.card, trump) !== trump));
     if (!E.isJoker(mateCard) && mateCard[0] === trump && oppSeats.every(trumpDone)) {
       const keep = legal.filter((c) => (c !== E.BLUE || blueRisk) && (c !== E.GREY || (deadlineOpen && lastChance)));
       if (keep.length) legal = keep;
@@ -207,8 +220,8 @@ function decidePlay(state, seat) {
       if (low && E.rankOf(low) <= 7) return low;
       return lowest(nonTrumps.length ? nonTrumps : plain, trump);
     }
-    // افتتاح أول لمّة لما الخصم مزايد بـ 8: أصغر حكم
-    if (state.trickNo === 0 && state.currentBid === 8 && oppBought && trumps.length) return lowest(trumps, trump);
+    // افتتاح أول لمّة لما الخصم مزايد بـ 8: أصغر حكم (ومعه الجوكر الصغير والخال: الخال)
+    if (state.trickNo === 0 && state.currentBid === 8 && oppBought && trumps.length) return hand.includes(E.GREY) && trumps.includes(`${trump}-14`) ? `${trump}-14` : lowest(trumps, trump);
     if (oppBought) {
       // الشاري من الخصم: يتفادى الافتتاح بحكم
       const pool = nonTrumps.length ? nonTrumps : plain;

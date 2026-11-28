@@ -10,6 +10,7 @@ process.env.TRICK_PAUSE_MS = '0';
 process.env.SEARCH_MS = '600';
 process.env.SUB_AFTER_MS = '300';
 process.env.CANCEL_MS = '400';
+process.env.PING_MS = '150';
 process.env.TRUMP_MS = '200';
 process.env.TURN_MS = '200'; // اللاعب الموجود يخلص وقته بسرعة والسيرفر يلعب عنه
 const { server, rooms, cleanName } = require('../src/server');
@@ -129,6 +130,18 @@ test('after two minutes a waiting searcher is offered the seat, and declining se
   assert.ok(room.seats[seatA].ws);
   assert.strictEqual(room.seats[seatA].open, false);
   a2.close(); b.close(); c.close(); d.close();
+});
+
+test('a player whose network dies silently is noticed, and one who answers is not', async () => {
+  const { a, b, room, tokenA } = await onlineGame({ score: 54, signals: false });
+  const seatA = room.seats.findIndex((s) => s && s.token === tokenA);
+  a.pong = () => {}; // ما عاد يرد على الفحص، والاتصال ما ينقفل من عنده
+  const gone = await until(() => b.last('seatEvent'));
+  assert.deepStrictEqual([gone.kind, gone.seat], ['gone', seatA]);
+  assert.strictEqual(room.seats[seatA].ws, null);
+  await new Promise((r) => setTimeout(r, 600));
+  assert.ok(room.seats.some((s) => s && !s.bot && s.ws)); // اللي يرد باقي
+  a.terminate(); b.close();
 });
 
 test('when every player drops and nobody comes back, the game is cancelled', async () => {

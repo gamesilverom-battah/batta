@@ -38,6 +38,7 @@ class _RoomLinkScreenState extends State<RoomLinkScreen> {
       setState(() {});
       return;
     }
+    if (!c.nameOk(_name.text)) return;
     if (_name.text.trim() != c.name) c.saveName(_name.text);
     _tried = true;
     c.joinRoom(_code);

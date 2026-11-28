@@ -4,6 +4,9 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import 'account.dart';
+import 'ads.dart';
+import 'age.dart';
 import 'i18n.dart';
 import 'avatars.dart';
 import 'cards.dart';
@@ -31,12 +34,14 @@ void main() async {
   await Wallet.instance.load();
   await Progress.instance.load();
   await Friends.instance.load();
+  await Age.instance.load();
   await client.loadPrefs();
   // رابط غرفة: اللعبة تفتح على هالغرفة بس
   if (kIsWeb) {
     final room = Uri.base.queryParameters['room'];
     if (room != null && RegExp(r'^\d{4}$').hasMatch(room)) client.linkRoom = room;
   }
+  await Account.instance.load(client); // الحساب (إذا مسجل دخول)
   client.startFriends(); // الأصدقاء: مين متصل، والدعوات (إذا فيه اسم)
   await Sfx.loadSettings();
   await Lang.instance.load();
@@ -47,7 +52,7 @@ void main() async {
 const appFont = 'ElMessiri';
 
 /// رقم النسخة يطلع تحت الشاشة الرئيسية (نفس version في pubspec.yaml)
-const appVersion = '1.0.24';
+const appVersion = '1.0.25';
 
 class KoutApp extends StatefulWidget {
   final GameClient client;
@@ -283,10 +288,19 @@ class HomeScreen extends StatefulWidget {
 }
 
 class _HomeScreenState extends State<HomeScreen> {
+  @override
+  void dispose() {
+    Friends.instance.stopCounts(); // يوقف سؤال «كم لاعب»
+    _name.dispose();
+    _code.dispose();
+    super.dispose();
+  }
+
   late final _name = TextEditingController(text: widget.client.name);
   final _code = TextEditingController();
   // أول مرة باللعبة (ما فيه اسم): شاشة الاسم بعد الشعار، وبعدها القائمة
   late _Page _page = widget.client.name.trim().isEmpty ? _Page.account : _Page.menu;
+  int? _year; // سنة الميلاد بشاشة الاسم
   int _mode = 6;
   int _score = 54;
   int _stakeLevel = 0; // أي مبلغ من مستويات نوع الدور (0 الأصغر)
@@ -313,14 +327,14 @@ class _HomeScreenState extends State<HomeScreen> {
   /// مشاهدة إعلان: لو كمّله، العملات تطير من خانة الإعلان لـ«غوازيك»
   Future<void> _watchAd() async {
     if (_coinsFlying || Wallet.instance.adsLeft() <= 0) return;
-    if (!await showAd(context) || !mounted) return;
+    if (!await Ads.instance.show() || !mounted) return;
     _coinsFlying = true;
     flyCoins(context, from: _adKey, to: _balanceKey, onLand: Wallet.instance.claimAd, onDone: () => _coinsFlying = false);
   }
 
   /// دخول جيم بغوازي: العملات تطير من الرصيد على الخيار، وبعدها يبدأ البحث
   void _enterStake(int stake) {
-    if (_coinsFlying) return;
+    if (_coinsFlying || widget.client.needsUpdate()) return;
     Wallet.instance.setStake(stake);
     if (!Wallet.instance.canEnter()) return _search(_mode, _score, stake);
     _coinsFlying = true;
@@ -342,6 +356,7 @@ class _HomeScreenState extends State<HomeScreen> {
     // كان بدور (فصل عليه النت، أو انقفلت اللعبة، أو طلع): نسأله يرجع
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted) widget.client.checkRejoin();
+      if (widget.client.name.trim().isNotEmpty) Ads.instance.start(); // رسالة الموافقة (إذا لازم) تطلع بالقائمة، مو وقت اللعب
     });
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (Sfx.muted || !mounted) return;
@@ -395,12 +410,12 @@ class _HomeScreenState extends State<HomeScreen> {
           constraints: BoxConstraints(maxWidth: w * 2 + 16),
           child: BackRow(title: _practiceFlow ? trf('تدريب {0} لاعبين', [_mode]) : trf('{0} لاعبين', [_mode]), onBack: () => setState(() => _page = _practiceFlow ? _Page.practice : _Page.menu)),
         ),
-        if (c.connecting) _connecting(),
+        if (c.connecting && !_practiceFlow) _connecting(),
         const SizedBox(height: 12),
         Row(mainAxisAlignment: MainAxisAlignment.center, children: [
-          MenuCard(width: w, suit: suit, icon: Icons.back_hand, title: tr('مع إشارة ميدان'), subtitle: tr('الإشارات مسموحة'), onTap: c.connecting ? null : () => _chooseSignals(true)),
+          MenuCard(width: w, suit: suit, icon: Icons.back_hand, title: tr('مع إشارة ميدان'), subtitle: tr('الإشارات مسموحة'), onTap: c.connecting && !_practiceFlow ? null : () => _chooseSignals(true)),
           const SizedBox(width: 16),
-          MenuCard(width: w, suit: suit, icon: Icons.do_not_touch, title: tr('بدون إشارة'), subtitle: tr('ما فيه إشارات باللعب'), onTap: c.connecting ? null : () => _chooseSignals(false)),
+          MenuCard(width: w, suit: suit, icon: Icons.do_not_touch, title: tr('بدون إشارة'), subtitle: tr('ما فيه إشارات باللعب'), onTap: c.connecting && !_practiceFlow ? null : () => _chooseSignals(false)),
         ]),
       ]),
     );
@@ -426,7 +441,15 @@ class _HomeScreenState extends State<HomeScreen> {
         setState(() {});
         return;
       }
+      if (!c.nameOk(_name.text)) return;
+      if (_year == null && !Age.instance.known) {
+        c.error = tr('اختر سنة ميلادك');
+        setState(() {});
+        return;
+      }
+      if (_year != null) Age.instance.set(_year!);
       c.saveName(_name.text);
+      Ads.instance.start();
       setState(() => _page = _Page.menu);
     }
 
@@ -454,6 +477,13 @@ class _HomeScreenState extends State<HomeScreen> {
                   onSubmitted: (_) => enter(),
                 ),
               ),
+              if (!Age.instance.known) ...[
+                const SizedBox(height: 10),
+                MenuPanel(
+                  padding: const EdgeInsets.fromLTRB(12, 10, 12, 10),
+                  child: BirthYearField(value: _year, onChanged: (y) => setState(() => _year = y)),
+                ),
+              ],
               const SizedBox(height: 12),
               Pressable(child: FilledButton(
                 onPressed: withTap(enter),
@@ -597,6 +627,9 @@ class _HomeScreenState extends State<HomeScreen> {
     final levels = stakeLevels[_score]!;
     final stake = levels[_stakeLevel.clamp(0, levels.length - 1)];
     final win = (stake * (1 + Wallet.winBonus)).round();
+    // كم لاعب يلعبون ويدوّرون بهالخيارات (من السيرفر كل 10 ثواني)
+    Friends.instance.watchCounts();
+    final countKey = '$_mode-$_score-${c.signalsOn ? 'sig' : 'nosig'}';
 
     Widget section(String title, List<Widget> tiles) => Padding(
           padding: EdgeInsets.only(bottom: wide ? 8 : 12),
@@ -621,7 +654,7 @@ class _HomeScreenState extends State<HomeScreen> {
         OptionTile(selected: c.signalsOn, icon: const Icon(Icons.back_hand, size: 24, color: KoutColors.ink), title: tr('مع إشارة ميدان'), subtitle: tr('الإشارات مسموحة'), onTap: () => setState(() => c.signalsOn = true)),
         OptionTile(selected: !c.signalsOn, icon: const Icon(Icons.do_not_touch, size: 24, color: KoutColors.ink), title: tr('بدون إشارة'), subtitle: tr('ما فيه إشارات'), onTap: () => setState(() => c.signalsOn = false)),
       ]),
-      section(tr('الدخول'), [
+      section(tr('رسوم الدخول'), [
         for (final (i, s) in levels.indexed)
           OptionTile(
             selected: _stakeLevel == i,
@@ -632,6 +665,7 @@ class _HomeScreenState extends State<HomeScreen> {
             onTap: () => setState(() => _stakeLevel = i),
           ),
       ]),
+      Text(tr('الغوازي للعب بس، ما لها قيمة حقيقية وما تتحول لفلوس'), textAlign: TextAlign.center, style: const TextStyle(fontSize: 12.5, color: KoutColors.ink)),
     ]);
 
     // زر البحث: كبير، والعملات تطير له لما يدخل
@@ -662,6 +696,19 @@ class _HomeScreenState extends State<HomeScreen> {
                 const SizedBox(width: 4),
                 Text(trf('{0}  ·  تفوز {1}', [stake, win]), style: const TextStyle(fontSize: 13, color: Color(0xFF3A2C05), fontWeight: FontWeight.w700)),
               ]),
+              const SizedBox(height: 3),
+              ListenableBuilder(
+                listenable: Friends.instance,
+                builder: (_, _) {
+                  final all = Friends.instance.counts;
+                  final n = all == null ? null : all[countKey] ?? 0; // ما فيه أحد بهالخيارات: 0
+                  return Row(mainAxisSize: MainAxisSize.min, children: [
+                    Container(width: 9, height: 9, decoration: BoxDecoration(shape: BoxShape.circle, color: n == null ? const Color(0xFF9A8F6A) : const Color(0xFF1B8A3A))),
+                    const SizedBox(width: 5),
+                    Text(n == null ? tr('...') : trf('{0} يلعبون الحين', [n]), style: const TextStyle(fontSize: 13, color: Color(0xFF3A2C05), fontWeight: FontWeight.w700)),
+                  ]);
+                },
+              ),
             ]))),
           ],
         ),
@@ -709,7 +756,6 @@ class _HomeScreenState extends State<HomeScreen> {
     final w = tall
         ? min(min((box.maxWidth - 60) / 2, (box.maxHeight - 120) / 2 / cardRatio), 240.0)
         : min(min((box.maxWidth - 64) / 3, (box.maxHeight - 90) / cardRatio), 240.0);
-    final off = c.connecting;
     final rules = MenuCard(width: w, suit: 'H', icon: Icons.menu_book, title: tr('قوانين اللعب'), subtitle: tr('قوة الأوراق والقوانين'), onTap: () => setState(() => _page = _Page.rules));
     return Center(
       child: Column(mainAxisSize: MainAxisSize.min, children: [
@@ -717,12 +763,11 @@ class _HomeScreenState extends State<HomeScreen> {
           constraints: BoxConstraints(maxWidth: tall ? w * 2 + 16 : w * 3 + 32),
           child: BackRow(title: tr('تدريب'), onBack: () => setState(() => _page = _Page.menu)),
         ),
-        if (c.connecting) _connecting(),
         const SizedBox(height: 12),
         Row(mainAxisAlignment: MainAxisAlignment.center, children: [
           for (final (i, mode) in const [(0, 6), (1, 4)]) ...[
             if (i > 0) const SizedBox(width: 16),
-            MenuCard(width: w, suit: 'H', ring: mode, title: trf('{0} لاعبين', [mode]), subtitle: tr('مع البوتات بدون وقت'), onTap: off ? null : () => _practice(mode)),
+            MenuCard(width: w, suit: 'H', ring: mode, title: trf('{0} لاعبين', [mode]), subtitle: tr('مع البوتات بدون وقت'), onTap: () => _practice(mode)),
           ],
           if (!tall) ...[const SizedBox(width: 16), rules],
         ]),
@@ -784,6 +829,10 @@ class _HomeScreenState extends State<HomeScreen> {
   @override
   Widget build(BuildContext context) {
     final c = widget.client;
+    if (c.name.trim().isEmpty && _page != _Page.account && c.room == null) {
+      _page = _Page.account; // انحذف الحساب: يبدأ من جديد
+      _name.clear();
+    }
     showErrors(context, c);
     if (_keysPage != _page) {
       _keysPage = _page;

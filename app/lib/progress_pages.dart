@@ -329,6 +329,31 @@ class _PlayerProfileDialog extends StatelessWidget {
   final Map info;
   const _PlayerProfileDialog({required this.client, required this.seat, required this.info});
 
+  // البلاغ: يختار السبب وينرسل للسيرفر
+  void _report(BuildContext context) {
+    final nav = Navigator.of(context);
+    showDialog(
+      context: context,
+      builder: (ctx) => SimpleDialog(
+        backgroundColor: const Color(0xFF1B1C1F),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18), side: const BorderSide(color: Colors.white, width: 2)),
+        title: Text(tr('ليش تبلّغ عنه؟'), textAlign: TextAlign.center, style: const TextStyle(fontSize: 20, color: Colors.white)),
+        children: [
+          for (final (id, label) in [('name', tr('اسم مسيء')), ('abuse', tr('تصرف مسيء')), ('cheat', tr('غش')), ('other', tr('شي ثاني'))])
+            SimpleDialogOption(
+              onPressed: withTap(() {
+                Navigator.pop(ctx);
+                nav.pop();
+                client.report(seat, id);
+              }),
+              child: Center(child: Text(label, style: const TextStyle(fontSize: 17, color: Colors.white))),
+            ),
+          TextButton(onPressed: withTap(() => Navigator.pop(ctx)), child: Text(tr('رجوع'), style: const TextStyle(color: Color(0xFFAAAAAA)))),
+        ],
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final me = seat == client.mySeat;
@@ -340,7 +365,8 @@ class _PlayerProfileDialog extends StatelessWidget {
     final rate = matches == 0 ? 0 : (v('wins') * 100 / matches).round();
     final team = KoutColors.team(seat % 2);
     final fc = info['fc'] as String?;
-    final canAdd = !me && !bot && fc != null && !Friends.instance.list.any((f) => f.code == fc);
+    final isBlocked = Friends.instance.isBlocked(fc);
+    final canAdd = !me && !bot && fc != null && !isBlocked && !Friends.instance.list.any((f) => f.code == fc);
     Widget stat(String label, String value, Color color) => Container(
           width: 96,
           padding: const EdgeInsets.symmetric(vertical: 6),
@@ -395,6 +421,29 @@ class _PlayerProfileDialog extends StatelessWidget {
                   icon: const Icon(Icons.person_add_alt_1, size: 20),
                   label: Text(tr('أضفه لأصدقائك')),
                 )),
+              ],
+              if (!me) ...[
+                const SizedBox(height: 10),
+                Row(mainAxisSize: MainAxisSize.min, children: [
+                  Pressable(child: OutlinedButton.icon(
+                    onPressed: withTap(() => _report(context)),
+                    style: OutlinedButton.styleFrom(minimumSize: const Size(0, 38), padding: const EdgeInsets.symmetric(horizontal: 14)),
+                    icon: const Icon(Icons.flag, size: 18),
+                    label: Text(tr('بلّغ'), style: const TextStyle(fontSize: 14)),
+                  )),
+                  if (fc != null) ...[
+                    const SizedBox(width: 10),
+                    Pressable(child: OutlinedButton.icon(
+                      onPressed: withTap(() {
+                        client.setBlocked(fc, !isBlocked);
+                        Navigator.pop(context);
+                      }),
+                      style: OutlinedButton.styleFrom(minimumSize: const Size(0, 38), padding: const EdgeInsets.symmetric(horizontal: 14)),
+                      icon: const Icon(Icons.block, size: 18),
+                      label: Text(isBlocked ? tr('إلغاء الحظر') : tr('احظر'), style: const TextStyle(fontSize: 14)),
+                    )),
+                  ],
+                ]),
               ],
             ],
             const SizedBox(height: 6),

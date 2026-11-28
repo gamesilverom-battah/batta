@@ -10,6 +10,7 @@ import 'package:web_socket_channel/web_socket_channel.dart';
 
 import 'i18n.dart';
 import 'leaderboard.dart';
+import 'net.dart' show GameClient;
 import 'progress.dart';
 import 'avatars.dart';
 import 'menus.dart';
@@ -51,9 +52,13 @@ class Friends extends ChangeNotifier {
       myCode = _newCode();
       await p.setString('friendCode', myCode);
     }
+    blocked
+      ..clear()
+      ..addAll(p.getStringList('blocked') ?? const []);
     list
       ..clear()
       ..addAll(((jsonDecode(p.getString('friends') ?? '[]') as List).cast<Map>()).map(Friend.fromJson));
+    notifyListeners();
   }
 
   Future<void> _save() async {
@@ -83,6 +88,24 @@ class Friends extends ChangeNotifier {
     _save();
   }
 
+  // ---------- الحظر ----------
+  /// أكواد المحظورين: اسمهم ما يبين، وإشاراتهم ودعواتهم ما توصل، وما يكونون أصدقاء
+  final Set<String> blocked = {};
+
+  bool isBlocked(String? code) => code != null && blocked.contains(code);
+
+  Future<void> setBlocked(String code, bool on) async {
+    if (on) {
+      blocked.add(code);
+      remove(code);
+    } else {
+      blocked.remove(code);
+    }
+    notifyListeners();
+    final p = await SharedPreferences.getInstance();
+    await p.setStringList('blocked', blocked.toList());
+  }
+
   int get onlineCount => list.where((f) => status[f.code] != null).length;
 
   /// الترتيب: المتصلين فوق (يلعب، بغرفة، متصل)، وبعدهم الباقي
@@ -100,6 +123,11 @@ class Friends extends ChangeNotifier {
   bool _watchingXp = false;
   String _url = '', _name = '';
   String? _char;
+
+  /// الحساب يستخدم نفس الاتصال (account.dart)
+  void Function(Map<String, dynamic> m)? onAccount;
+  void Function(bool up)? onLink;
+  void send(Map<String, dynamic> m) => _send(m);
 
   /// دعوة وصلتني من صديق لغرفته
   ({String from, String code})? invite;
@@ -128,6 +156,7 @@ class Friends extends ChangeNotifier {
       _hello();
       refresh();
       requestLeaderboard();
+      onLink?.call(true);
       _poll?.cancel();
       _poll = Timer.periodic(const Duration(seconds: 15), (_) => refresh());
       // القائمة تتحدث بالسيرفر كل 3 ساعات، فنسأل كل 10 دقايق بس
@@ -145,6 +174,7 @@ class Friends extends ChangeNotifier {
 
   void _drop() {
     _ch = null;
+    onLink?.call(false);
     _sub?.cancel();
     _poll?.cancel();
     _boardPoll?.cancel();
@@ -168,7 +198,7 @@ class Friends extends ChangeNotifier {
 
   // مع السلام نرسل خبرتي باليوم والأسبوع (للمتصدرين)، وبعد كل مباراة نرسلها من جديد
   void _hello() {
-    _send({'t': 'hello', 'fc': myCode, 'name': _name, 'char': ?_char, 'profile': Progress.instance.publicProfile()});
+    _send({'t': 'hello', ...GameClient.versionInfo, 'fc': myCode, 'name': _name, 'char': ?_char, 'profile': Progress.instance.publicProfile()});
     if (!_watchingXp) {
       _watchingXp = true;
       Progress.instance.addListener(_xpChanged);
@@ -180,6 +210,27 @@ class Friends extends ChangeNotifier {
     _xpSoon?.cancel();
     _xpSoon = Timer(const Duration(seconds: 3), () => _send({'t': 'xp', 'fc': myCode, 'name': _name, 'char': ?_char, 'profile': Progress.instance.publicProfile()}));
   }
+
+  // ---------- كم لاعب أونلاين بكل خيارات ----------
+  /// «6-54-sig» -> عدد اللاعبين (null لين يوصل من السيرفر)
+  Map<String, int>? counts;
+  Timer? _countsPoll;
+  DateTime _countsWanted = DateTime(2000);
+
+  /// صفحة البحث تنادي هذي وهي ظاهرة: نسأل كل 10 ثواني، ونوقف إذا طلع منها
+  void watchCounts() {
+    final first = DateTime.now().difference(_countsWanted) > const Duration(seconds: 15);
+    _countsWanted = DateTime.now();
+    if (!first && (_countsPoll?.isActive ?? false)) return;
+    _send({'t': 'counts'});
+    _countsPoll?.cancel();
+    _countsPoll = Timer.periodic(const Duration(seconds: 10), (t) {
+      if (DateTime.now().difference(_countsWanted) > const Duration(seconds: 25)) return t.cancel();
+      _send({'t': 'counts'});
+    });
+  }
+
+  void stopCounts() => _countsPoll?.cancel();
 
   /// نطلب المتصدرين (اليوم والأسبوع وترتيبي)
   void requestLeaderboard() => _send({'t': 'leaderboard', 'fc': myCode});
@@ -214,9 +265,15 @@ class Friends extends ChangeNotifier {
         });
         if (changed) _save();
         if (changed || !mapEquals(before, status)) notifyListeners();
+      case 'hello' || 'loginNonce' || 'account' || 'accountSaved' || 'loggedOut' || 'accountDeleting':
+        onAccount?.call(m);
+      case 'counts':
+        counts = (m['counts'] as Map).map((k, v) => MapEntry(k as String, (v as num).toInt()));
+        notifyListeners();
       case 'leaderboard':
         Leaderboard.instance.fromServer(m);
       case 'invited':
+        if (isBlocked(m['fc'] as String?)) return;
         invite = (from: m['from'] as String? ?? tr('صديقك'), code: m['code'] as String);
         notifyListeners();
     }

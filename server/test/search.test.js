@@ -125,5 +125,31 @@ test('the last card in hand is played automatically', async () => {
 test('a match can be played to 34 points', () => {
   const g = E.createMatch({ winScore: 34 });
   assert.strictEqual(E.viewFor(g, 0).winScore, 34);
+});
+
+test('players online per option set: playing and searching, not bots, by mode, target and signals', async () => {
+  const seen = [];
+  const say = async (i, m) => { const p = await player((x) => { seen[i] = seen[i] || []; seen[i].push(x); }); p.say(m); return p; };
+  const last = (i, t) => [...(seen[i] || [])].reverse().find((x) => x.t === t);
+  const a = await say(0, { t: 'search', mode: 6, score: 54, name: 'أ' });
+  const b = await say(1, { t: 'search', mode: 6, score: 54, signals: false, name: 'ب' });
+  await until(() => last(0, 'room') && last(1, 'room'));
+  const q = await say(2, { t: 'counts' });
+  const c = await until(() => last(2, 'counts'));
+  assert.deepStrictEqual(c.counts, { '6-54-sig': 1, '6-54-nosig': 1 });
+  // تبدأ اللعبة (البوتات تكمّل): للحين ينحسب، والبوتات لا
+  await until(() => last(0, 'room')?.started);
+  q.say({ t: 'counts' });
+  await until(() => seen[2].filter((x) => x.t === 'counts').length === 2);
+  assert.strictEqual(last(2, 'counts').counts['6-54-sig'], 1);
+  // طلع: ما ينحسب، والتدريب ما ينحسب أصلاً
+  a.close();
+  const p = await say(3, { t: 'practice', mode: 6, name: 'ت' });
+  await until(() => last(3, 'state'));
+  await until(() => [...rooms.values()].some((r) => r.online === '6-54-sig' && r.seats.every((s) => !s || s.bot || !s.ws)));
+  q.say({ t: 'counts' });
+  await until(() => seen[2].filter((x) => x.t === 'counts').length === 3);
+  assert.strictEqual(last(2, 'counts').counts['6-54-sig'], undefined);
+  b.close(); q.close(); p.close();
   server.close();
 });

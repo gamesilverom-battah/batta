@@ -3,7 +3,8 @@ import 'dart:math';
 
 import 'package:flutter/material.dart';
 
-import 'menus.dart' show Bob, Pressable;
+import 'menus.dart' show Bob;
+import 'ads.dart';
 import 'i18n.dart';
 import 'sounds.dart';
 import 'wallet.dart';
@@ -133,6 +134,7 @@ class GiftBox extends StatefulWidget {
 class _GiftBoxState extends State<GiftBox> {
   late final Timer _clock = Timer.periodic(const Duration(seconds: 30), (_) {
     Wallet.instance.checkGift();
+    Ads.instance.check();
     if (mounted) setState(() {});
   });
 
@@ -193,8 +195,9 @@ class AdBox extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => ListenableBuilder(
-        listenable: Wallet.instance,
+        listenable: Listenable.merge([Wallet.instance, Ads.instance]),
         builder: (_, _) {
+          if (!Ads.instance.visible) return const SizedBox.shrink(); // ما فيه إعلان جاهز (أو بالموقع)
           final w = Wallet.instance;
           final left = w.adsLeft();
           final ready = left > 0;
@@ -229,83 +232,3 @@ class AdBox extends StatelessWidget {
       );
 }
 
-/// شاشة الإعلان. الحين إعلان تجريبي (عدّاد) لين نربط شبكة إعلانات حقيقية مع نشر التطبيق بالمتاجر (مثل AdMob).
-/// يرجّع true إذا خلص الإعلان كامل (الجايزة بس لما يكمل)
-Future<bool> showAd(BuildContext context, {int seconds = 15}) async {
-  final done = await showDialog<bool>(
-    context: context,
-    barrierDismissible: false,
-    builder: (_) => _AdDialog(seconds: seconds),
-  );
-  return done == true;
-}
-
-class _AdDialog extends StatefulWidget {
-  final int seconds;
-  const _AdDialog({required this.seconds});
-
-  @override
-  State<_AdDialog> createState() => _AdDialogState();
-}
-
-class _AdDialogState extends State<_AdDialog> {
-  late int _left = widget.seconds;
-  late final Timer _timer = Timer.periodic(const Duration(seconds: 1), (t) {
-    if (!mounted) return;
-    setState(() => _left--);
-    if (_left <= 0) t.cancel();
-  });
-
-  @override
-  void initState() {
-    super.initState();
-    _timer;
-  }
-
-  @override
-  void dispose() {
-    _timer.cancel();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) => Dialog(
-        backgroundColor: const Color(0xFF1B1C1F),
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16), side: const BorderSide(color: Colors.white, width: 2)),
-        child: Padding(
-          padding: const EdgeInsets.all(18),
-          child: Column(mainAxisSize: MainAxisSize.min, children: [
-            Row(children: [
-              Text(tr('إعلان'), style: TextStyle(fontSize: 18, color: Colors.white, fontWeight: FontWeight.w700)),
-              const Spacer(),
-              Text(_left > 0 ? '$_left' : '', style: const TextStyle(fontSize: 18, color: Color(0xFFFFE08A), fontWeight: FontWeight.w800)),
-            ]),
-            const SizedBox(height: 12),
-            Container(
-              height: 150,
-              width: 280,
-              alignment: Alignment.center,
-              decoration: BoxDecoration(color: const Color(0xFF2A2C31), borderRadius: BorderRadius.circular(12)),
-              child: const Icon(Icons.smart_display, size: 64, color: Color(0xFF8A8D92)),
-            ),
-            const SizedBox(height: 12),
-            if (_left > 0)
-              Row(mainAxisSize: MainAxisSize.min, children: [
-                Text(trf('كمّل الإعلان وتاخذ {0}', [Wallet.adReward]), style: const TextStyle(fontSize: 14, color: Color(0xFFCCCCCC))),
-                const SizedBox(width: 4),
-                const GhawaziIcon(size: 16),
-              ])
-            else
-              Pressable(child: FilledButton(
-                onPressed: withTap(() => Navigator.pop(context, true)),
-                child: Row(mainAxisSize: MainAxisSize.min, children: [const GhawaziIcon(size: 18), const SizedBox(width: 6), Text(trf('استلم {0}', [Wallet.adReward]), style: const TextStyle(fontSize: 17))]),
-              )),
-            const SizedBox(height: 6),
-            TextButton(
-              onPressed: withTap(() => Navigator.pop(context, false)),
-              child: Text(_left > 0 ? tr('سكّر (بدون جايزة)') : tr('سكّر'), style: const TextStyle(fontSize: 13, color: Color(0xFFAAAAAA))),
-            ),
-          ]),
-        ),
-      );
-}

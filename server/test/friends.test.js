@@ -54,7 +54,7 @@ test('friends: who is online, in a room, and room invites', async () => {
   // سالم يدعو مهند لغرفته: توصل لاتصال الحضور حق مهند
   b.send({ t: 'invite', to: 'AAA111', code: joined.code });
   assert.strictEqual((await b.next('inviteSent')).ok, true);
-  assert.deepStrictEqual(await a.next('invited'), { t: 'invited', from: 'سالم', code: joined.code });
+  assert.deepStrictEqual(await a.next('invited'), { t: 'invited', from: 'سالم', fc: 'BBB222', code: joined.code });
 
   // طلع: ما يبين متصل
   b.ws.close();

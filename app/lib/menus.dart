@@ -1,10 +1,14 @@
 import 'dart:math';
 
 import 'package:flutter/material.dart';
+import 'package:url_launcher/url_launcher.dart';
 
 import 'cards.dart';
 import 'i18n.dart';
 import 'main.dart' show ChromeBackground, showErrors;
+import 'account.dart';
+import 'ads.dart';
+import 'account_panel.dart';
 import 'net.dart';
 import 'sounds.dart';
 import 'wallet.dart';
@@ -162,7 +166,7 @@ class _SettingsSheetState extends State<_SettingsSheet> {
   Widget build(BuildContext context) {
     final c = widget.client;
     return ListenableBuilder(
-      listenable: Listenable.merge([c, Lang.instance]),
+      listenable: Listenable.merge([c, Lang.instance, Account.instance]),
       builder: (context, _) => SafeArea(
         child: Padding(
           padding: EdgeInsets.fromLTRB(16, 14, 16, 12 + MediaQuery.viewInsetsOf(context).bottom),
@@ -172,7 +176,7 @@ class _SettingsSheetState extends State<_SettingsSheet> {
                 constraints: const BoxConstraints(maxWidth: 420),
                 child: Column(mainAxisSize: MainAxisSize.min, children: [
                   Text(tr('الإعدادات'), style: TextStyle(fontSize: 20, color: Colors.white, fontWeight: FontWeight.w700)),
-                  // الحساب: الاسم وتغييره، وتسجيل الخروج (قريباً مع الحسابات)
+                  // الحساب: الاسم وتغييره، وتسجيل الدخول
                   _title(tr('الحساب')),
                   Row(children: [
                     const Icon(Icons.person, color: Colors.white, size: 22),
@@ -184,17 +188,23 @@ class _SettingsSheetState extends State<_SettingsSheet> {
                       child: Text(tr('تغيير الاسم'), style: TextStyle(fontSize: 14)),
                     )),
                   ]),
+                  AccountPanel(client: c),
                   const SizedBox(height: 8),
-                  Row(children: [
-                    const Icon(Icons.logout, color: Color(0xFF888888), size: 22),
-                    const SizedBox(width: 8),
-                    Expanded(child: Text(tr('تسجيل الخروج'), style: TextStyle(fontSize: 16, color: Color(0xFF888888)))),
-                    Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 3),
-                      decoration: BoxDecoration(color: const Color(0xFF2A2C31), borderRadius: BorderRadius.circular(10)),
-                      child: Text(tr('قريباً مع الحسابات'), style: TextStyle(fontSize: 12, color: Color(0xFFAAAAAA))),
-                    ),
-                  ]),
+                  Pressable(child: OutlinedButton.icon(
+                    onPressed: withTap(() => launchUrl(c.privacyUrl, mode: LaunchMode.externalApplication)),
+                    style: OutlinedButton.styleFrom(minimumSize: const Size(0, 38)),
+                    icon: const Icon(Icons.privacy_tip, size: 19),
+                    label: Text(tr('سياسة الخصوصية'), style: const TextStyle(fontSize: 14)),
+                  )),
+                  if (Ads.instance.privacyButton) ...[
+                    const SizedBox(height: 8),
+                    Pressable(child: OutlinedButton.icon(
+                      onPressed: withTap(Ads.instance.privacyOptions),
+                      style: OutlinedButton.styleFrom(minimumSize: const Size(0, 38)),
+                      icon: const Icon(Icons.ads_click, size: 19),
+                      label: Text(tr('خيارات الإعلانات'), style: const TextStyle(fontSize: 14)),
+                    )),
+                  ],
                   _title(tr('اللغة')),
                   Container(
                     clipBehavior: Clip.antiAlias,

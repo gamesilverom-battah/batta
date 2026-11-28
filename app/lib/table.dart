@@ -1777,7 +1777,7 @@ class _TopActions extends StatelessWidget {
                 backgroundColor: const Color(0xFF111111),
                 shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16), side: const BorderSide(color: Colors.white, width: 2)),
                 title: Text(tr('تطلع من اللعبة؟'), style: TextStyle(fontSize: 30)),
-                content: Text(client.inRunningGame ? tr('البوت بيلعب مكانك، وتقدر ترجع للدور لين يخلص (أو لين يدخل لاعب مكانك).') : tr('مقعدك يبقى محجوز وتقدر ترجع بنفس الكود.'), style: TextStyle(fontSize: 21)),
+                content: Text(client.room?['practice'] == true ? tr('التدريب بينتهي.') : client.inRunningGame ? tr('البوت بيلعب مكانك، وتقدر ترجع للدور لين يخلص (أو لين يدخل لاعب مكانك).') : tr('مقعدك يبقى محجوز وتقدر ترجع بنفس الكود.'), style: TextStyle(fontSize: 21)),
                 actions: [
                   Pressable(child: TextButton(onPressed: withTap(() => Navigator.pop(context)), child: Text(tr('لا'), style: TextStyle(color: Colors.white, fontSize: 22)))),
                   Pressable(child: TextButton(onPressed: withTap(() { Navigator.pop(context); client.leave(); }), child: Text(tr('اطلع'), style: TextStyle(color: Colors.white, fontSize: 22)))),
