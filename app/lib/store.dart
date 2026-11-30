@@ -156,7 +156,7 @@ class _StorePageState extends State<StorePage> {
                 ),
                 Expanded(
                   child: ListView(padding: const EdgeInsets.fromLTRB(16, 0, 16, 16), children: [
-                    _section(tr('الشخصيات'), tilesOf('char', [for (final id in lockedChars.keys) (id, characterNames[id] ?? id)])),
+                    if (lockedChars.isNotEmpty) _section(tr('الشخصيات'), tilesOf('char', [for (final id in lockedChars.keys) (id, characterNames[id] ?? id)])),
                     _section(tr('لون الطاولة'), tilesOf('table', [for (final t in tableThemes) (t.id, t.name)])),
                     _section(tr('خلفية الطاولة'), tilesOf('bg', [for (final b in bgThemes) (b.id, b.name)])),
                   ]),

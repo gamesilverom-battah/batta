@@ -16,7 +16,7 @@ class _Look {
   final String mustache; // none, light, thick, trim (رفيع مرسوم)، bushy (كثيف وعريض وأطرافه نازلة)
   final String brows; // calm, sharp, angry, sad, thick, bushy (أكثف بشعيرات)، flat (مستقيم بارد)
   final String eyes; // calm, open, closed, smile (الخد يرفع الجفن التحتاني), cold (جفن ثقيل ونظرة بدون لمعة)
-  final String mouth; // neutral, smile, frown, grin, gap, faint (ابتسامة خفيفة باردة)
+  final String mouth; // neutral, smile, frown, grin, gap, faint (ابتسامة خفيفة باردة)، smileOpen (ابتسامة بسيطة يبين فيها طرف الأسنان)
   final bool thin;
   final bool wide; // وجه عريض
   final bool wideChin; // ذقن أعرض
@@ -72,19 +72,25 @@ class _Look {
 
 /// الشخصيات اللي يقدر اللاعب يختارها (نفس CHARACTERS بـ server/src/server.js)
 const characterNames = <String, String>{
-  'khalfan': 'خلفان',
   'khusaib': 'خصيب',
-  'marhoon': 'مرهون',
   'musabbah': 'سعيد',
   'bodhirs': 'بو شنب', // (المعرّف من أيام اسمه محمد بو ضرس، عشان المشتريات والاختيارات المحفوظة)
-  'abdo': 'عبدو اليابس',
   'aslam': 'أسلم',
-  'mundaghit': 'المنضغط',
   'wadamtih': 'ود عمتيه',
-  'buhamdan': 'بو حمدان',
   'fares': 'فارس',
   'sulaiman': 'سليمان',
   'medhat': 'مدحت',
+  'bakheet': 'بخيت',
+};
+
+/// بدون أصوات: مخفية لين نسجّل لها (ترجع لـ characterNames، ولو كانت تنباع ترجع لـ lockedChars بـ wallet.dart).
+/// رسمتها باقية تحت عشان المتصدرين والسيرفرات القديمة.
+const voicelessCharacters = <String, String>{
+  'khalfan': 'خلفان',
+  'marhoon': 'مرهون',
+  'abdo': 'عبدو اليابس',
+  'mundaghit': 'المنضغط',
+  'buhamdan': 'بو حمدان',
 };
 
 const _looks = <String, _Look>{
@@ -112,6 +118,9 @@ const _looks = <String, _Look>{
   'sulaiman': _Look(skin: Color(0xFFE6CBB4), robe: Color(0xFFBCD2E6), pajama: true, head: 'qahfiya', headColor: Color(0xFF2563B8), brows: 'flat', eyes: 'cold', eyeSize: 0.9, mouth: 'faint', beard: 'stubble', nose: 'long', thin: true, wideChin: true, noseW: 0.72, lips: 0.6),
   // مدحت: مصري عمره 45، أقرع تقريباً بشعر قصير على الجنبين، وجه عريض ومليان، شنب كثيف وذقن خفيف، قميص أزرق بياقة
   'medhat': _Look(skin: Color(0xFFC48A62), robe: Color(0xFF8EB4DC), shirt: true, head: 'bald', wide: true, beard: 'stubble', mustache: 'thick', brows: 'thick', eyes: 'calm', mouth: 'smile', noseW: 1.5, lips: 1.45, eyeGap: 1.06),
+  // بخيت: بدوي عماني عمره حوالي 40، ضحوك ومرح: ابتسامة بسيطة (فم مفتوح شوي) وعيون مبتسمة، وجه أعرض شوي،
+  // بشرة محروقة من الشمس، بدون لحية وشنب خفيف، مصر كشميري ملوّن ملفوف لفة مرخية وطرفه نازل على الصدر، ودشداشة ترابية
+  'bakheet': _Look(skin: Color(0xFF9C6640), robe: Color(0xFFB9A27C), head: 'bedu', headColor: Color(0xFFD8C49A), mustache: 'light', brows: 'calm', eyes: 'smile', mouth: 'smileOpen', wideChin: true, noseW: 1.15, lips: 1.1, eyeGap: 1.02),
   // ود عمتيه: من ولاية السويق، كمّة مطرزة مايلة شوي، لحية وشنب خفيفين
   'wadamtih': _Look(skin: Color(0xFFC4895C), robe: Color(0xFFD8C9A8), head: 'kumma', beard: 'light', mustache: 'light', eyes: 'calm', tilt: 0.12, lips: 1.05, eyeGap: 1.04),
 };
@@ -630,6 +639,8 @@ class _FacePainter extends CustomPainter {
       case 'turban':
       case 'turbanEmb':
         _turban(canvas, s, cx, hw, line, fill);
+      case 'bedu':
+        _bedu(canvas, s, cx, hw, line);
       case 'pakol':
         _temples(canvas, s, cx, hw, fill);
         _pakol(canvas, s, cx, hw, line, fill);
@@ -966,16 +977,17 @@ class _FacePainter extends CustomPainter {
     final lipY = s * 0.632;
     final talk = mouth.clamp(0.0, 1.0);
     final grin = look.mouth == 'grin' || look.mouth == 'gap';
-    // فتحة الفم: وقت الكلام، أو الضحكة العريضة
-    final open = max(talk * s * 0.065, grin ? s * 0.042 : 0.0);
+    final soft = look.mouth == 'smileOpen';
+    // فتحة الفم: وقت الكلام، أو الضحكة العريضة، أو الابتسامة البسيطة
+    final open = max(talk * s * 0.065, grin ? s * 0.042 : soft ? s * 0.016 : 0.0);
     // زوايا الفم: فوق للابتسامة وتحت للعبسة
     final corner = switch (look.mouth) {
-      'smile' || 'grin' || 'gap' => -s * 0.01,
+      'smile' || 'grin' || 'gap' || 'smileOpen' => -s * 0.01,
       'frown' => s * 0.012,
       'faint' => -s * 0.006,
       _ => 0.0,
     };
-    final w = (grin ? s * 0.078 : look.mouth == 'faint' ? s * 0.05 : s * 0.055) * (0.88 + 0.12 * look.lips);
+    final w = (grin ? s * 0.078 : soft ? s * 0.062 : look.mouth == 'faint' ? s * 0.05 : s * 0.055) * (0.88 + 0.12 * look.lips);
     final lipK = look.lips; // سماكة الشفايف
     final shade = Color.lerp(look.skin, const Color(0xFF3A2010), 0.45)!;
     // النقرة بين الخشم والشفة (خطين خفيفين وظل بينهم)
@@ -993,7 +1005,7 @@ class _FacePainter extends CustomPainter {
     // ظل تحت الشفة التحتانية (فوق الذقن)
     canvas.drawOval(Rect.fromCenter(center: Offset(cx, lipY + open + s * (0.03 + 0.008 * lipK)), width: w * 1.1, height: s * 0.016), fill(shade.withValues(alpha: 0.2)));
     if (open > 0.5) {
-      final hole = grin && talk < 0.05
+      final hole = (grin || soft) && talk < 0.05
           ? (Path()
             ..moveTo(cx - w, lipY + corner)
             ..quadraticBezierTo(cx, lipY - s * 0.002, cx + w, lipY + corner)
@@ -1016,7 +1028,7 @@ class _FacePainter extends CustomPainter {
             ).createShader(hole.getBounds()));
       canvas.save();
       canvas.clipPath(hole);
-      final teeth = Rect.fromLTWH(cx - w * 0.8, lipY - s * 0.004, w * 1.6, grin ? min(open * 0.75, s * 0.03) : min(open * 0.3, s * 0.018));
+      final teeth = Rect.fromLTWH(cx - w * 0.8, lipY - s * 0.004, w * 1.6, grin ? min(open * 0.75, s * 0.03) : soft && talk < 0.05 ? open * 0.8 : min(open * 0.3, s * 0.018));
       // اللسان وردي تحت بلمعة خفيفة، والأسنان التحتانية لما الفم ينفتح زيادة
       final tongue = Rect.fromCenter(center: Offset(cx, lipY + open * 0.95), width: w * 1.3, height: open * 0.7);
       canvas.drawOval(tongue, fill(const Color(0xFFD86A62)));
@@ -1461,6 +1473,177 @@ class _FacePainter extends CustomPainter {
             ..strokeCap = StrokeCap.round);
     }
     canvas.restore();
+  }
+
+  static const _beduInk = Color(0xFF7A2626); // لون زخرفة مصر البدو الوحيد
+
+  /// مصر البدو: كشميري ملوّن (أرضية headColor عليها بتّات ونقاط حمرا وخضرا وبنفسجية وصفرا)،
+  /// ملفوف لفة مرخية أوطى من المصر العادي، وطرفه نازل من اليسار على الكتف وآخره أهداب
+  void _bedu(Canvas canvas, double s, double cx, double hw, Paint line) {
+    final c = look.headColor;
+    final dark = Color.lerp(c, Colors.black, 0.3)!;
+    final light = Color.lerp(c, Colors.white, 0.3)!;
+    final half = hw * 1.25;
+    final top = s * 0.165, bottom = s * 0.41;
+    // الطرف النازل: من تحت المصر يسار، يمر جنب الوجه وينتهي فوق الصدر (جوّا الإطار) بنهاية مثلّثة،
+    // على حوافها حاشية مطرزة وبرأسها شرّابة، عشان تبين نهاية المصر
+    final a = Offset(cx - half * 1.08, s * 0.69); // بداية المثلث من برّا
+    final b = Offset(cx - half * 0.5, s * 0.71); // بداية المثلث من جوّا
+    final tip = Offset(cx - half * 0.8, s * 0.81); // راس المثلث
+    final tail = Path()
+      ..moveTo(cx - half * 1.0, bottom - s * 0.05)
+      ..cubicTo(cx - half * 1.18, s * 0.5, cx - half * 1.16, s * 0.6, a.dx, a.dy)
+      ..lineTo(tip.dx, tip.dy)
+      ..lineTo(b.dx, b.dy)
+      ..cubicTo(cx - half * 0.6, s * 0.62, cx - half * 0.76, s * 0.54, cx - half * 0.58, bottom - s * 0.02)
+      ..close();
+    canvas.drawPath(
+        tail,
+        Paint()
+          ..shader = LinearGradient(begin: Alignment.centerLeft, end: Alignment.centerRight, colors: [dark, c, light], stops: const [0, 0.55, 1])
+              .createShader(tail.getBounds()));
+    canvas.save();
+    canvas.clipPath(tail);
+    _kashmiri(canvas, s, tail.getBounds(), 0.75);
+    // ثنيات القماش بالطول، تتجمع عند راس المثلث
+    for (var i = 0; i < 3; i++) {
+      final t = 0.25 + i * 0.25;
+      canvas.drawPath(
+          Path()
+            ..moveTo(cx - half * (1.0 - t * 0.42), bottom)
+            ..quadraticBezierTo(cx - half * (1.12 - t * 0.45), s * 0.62, Offset.lerp(a, b, t)!.dx, Offset.lerp(a, b, t)!.dy),
+          Paint()
+            ..color = dark.withValues(alpha: 0.4)
+            ..style = PaintingStyle.stroke
+            ..strokeWidth = s * 0.006);
+    }
+    // الحاشية: شريط عنابي على ضلعين المثلث، بخط ذهبي متعرّج بالنص
+    const maroon = _beduInk;
+    final gold = light; // خيوط الحاشية من لون القماش نفسه
+    final w = s * 0.042; // عرض الحاشية
+    final up = Offset(0, -w);
+    final band = Path()
+      ..moveTo(a.dx, a.dy)
+      ..lineTo(tip.dx, tip.dy)
+      ..lineTo(b.dx, b.dy)
+      ..lineTo(b.dx, b.dy - w)
+      ..lineTo(tip.dx, tip.dy - w * 1.6)
+      ..lineTo(a.dx, a.dy - w)
+      ..close();
+    canvas.drawPath(band, Paint()..color = maroon);
+    final mid = Offset(0, -w * 0.5);
+    final zig = Path();
+    const n = 12;
+    for (var i = 0; i <= n; i++) {
+      final t = i / n;
+      final p = t < 0.5 ? Offset.lerp(a, tip, t * 2)! : Offset.lerp(tip, b, t * 2 - 1)!;
+      final q = p + mid * (t > 0.4 && t < 0.6 ? 1.4 : 1) + Offset(0, i.isEven ? -w * 0.22 : w * 0.22);
+      i == 0 ? zig.moveTo(q.dx, q.dy) : zig.lineTo(q.dx, q.dy);
+    }
+    canvas.drawPath(zig, Paint()
+      ..color = gold
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = max(0.6, s * 0.005)
+      ..strokeJoin = StrokeJoin.round);
+    final edge = Paint()
+      ..color = gold.withValues(alpha: 0.8)
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = max(0.5, s * 0.003);
+    canvas.drawPath(
+        Path()
+          ..moveTo(a.dx, a.dy - w)
+          ..lineTo(tip.dx, tip.dy - w * 1.6)
+          ..lineTo(b.dx, b.dy - w),
+        edge);
+    canvas.drawPath(Path()..addPolygon([a + up * 0.1, tip + up * 0.1, b + up * 0.1], false), edge);
+    canvas.restore();
+    canvas.drawPath(tail, line);
+    // الشرّابة براس المثلث: عقدة ذهبية وخيوط عنابية نازلة
+    canvas.drawCircle(tip + Offset(0, s * 0.006), s * 0.011, Paint()..color = maroon);
+    canvas.drawCircle(tip + Offset(0, s * 0.006), s * 0.011, Paint()
+      ..color = const Color(0xFF5A3A1A)
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = max(0.5, s * 0.003));
+    for (var i = -3; i <= 3; i++) {
+      final from = tip + Offset(i * s * 0.003, s * 0.016);
+      canvas.drawLine(from, from + Offset(i * s * 0.004, s * 0.035),
+          Paint()
+            ..color = maroon
+            ..strokeWidth = max(0.6, s * 0.005)
+            ..strokeCap = StrokeCap.round);
+    }
+
+    // اللفة: عريضة ومرخية، والجهة اليسار أوطى شوي
+    final shape = Path()
+      ..moveTo(cx - half * 1.0, bottom + s * 0.01)
+      ..cubicTo(cx - half * 1.26, s * 0.33, cx - half * 1.12, top + s * 0.03, cx - half * 0.55, top + s * 0.006)
+      ..quadraticBezierTo(cx, top - s * 0.014, cx + half * 0.55, top + s * 0.006)
+      ..cubicTo(cx + half * 1.12, top + s * 0.03, cx + half * 1.24, s * 0.33, cx + half * 0.98, bottom - s * 0.015)
+      ..quadraticBezierTo(cx, bottom - s * 0.05, cx - half * 1.0, bottom + s * 0.01)
+      ..close();
+    canvas.drawPath(
+        shape,
+        Paint()
+          ..shader = LinearGradient(begin: Alignment.topLeft, end: Alignment.bottomRight, colors: [light, c, dark], stops: const [0, 0.5, 1])
+              .createShader(shape.getBounds()));
+    canvas.save();
+    canvas.clipPath(shape);
+    _kashmiri(canvas, s, shape.getBounds(), 0.75);
+    // اللفات: أشرطة مايلة، كل لفة بحاشية ملوّنة
+    for (var i = 0; i < 5; i++) {
+      final y = bottom - s * (0.025 + i * 0.052);
+      final fold = Path()
+        ..moveTo(cx - half * 1.25, y + s * 0.045)
+        ..quadraticBezierTo(cx - half * 0.1, y - s * 0.035 - i * s * 0.004, cx + half * 1.25, y - s * 0.02);
+      canvas.drawPath(
+          fold,
+          Paint()
+            ..color = dark.withValues(alpha: 0.8)
+            ..style = PaintingStyle.stroke
+            ..strokeWidth = s * 0.013);
+      canvas.drawPath(
+          fold.shift(Offset(0, -s * 0.011)),
+          Paint()
+            ..color = _beduInk.withValues(alpha: 0.85)
+            ..style = PaintingStyle.stroke
+            ..strokeWidth = s * 0.006);
+    }
+    canvas.restore();
+    canvas.drawPath(shape, line);
+    // مكان دخلة الطرف تحت اللفة
+    canvas.drawPath(
+        Path()
+          ..moveTo(cx - half * 0.98, bottom - s * 0.03)
+          ..quadraticBezierTo(cx - half * 0.8, bottom + s * 0.0, cx - half * 0.62, bottom - s * 0.01),
+        Paint()
+          ..color = dark.withValues(alpha: 0.7)
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = s * 0.008
+          ..strokeCap = StrokeCap.round);
+  }
+
+  /// نقشة المصر بلون واحد (عنابي): شبكة معينات بخيوط رفيعة، وبنص كل معيّن وردة صغيرة بأربع أوراق
+  void _kashmiri(Canvas canvas, double s, Rect r, double scale) {
+    const ink = _beduInk;
+    final step = s * 0.07 * scale;
+    final grid = Paint()
+      ..color = ink.withValues(alpha: 0.4)
+      ..strokeWidth = max(0.5, s * 0.0035);
+    for (var x = r.left - r.height; x < r.right + r.height; x += step) {
+      canvas.drawLine(Offset(x, r.top), Offset(x + r.height, r.bottom), grid);
+      canvas.drawLine(Offset(x, r.bottom), Offset(x + r.height, r.top), grid);
+    }
+    // مراكز المعينات بين الخطوط
+    final p = step / 2, d = step * 0.17;
+    final petal = Paint()..color = ink.withValues(alpha: 0.85);
+    var row = 0;
+    for (var y = r.top - step; y < r.bottom + step; y += p, row++) {
+      for (var x = r.left - step + (row.isOdd ? p : 0); x < r.right + step; x += step) {
+        for (final o in [Offset(0, -d), Offset(d, 0), Offset(0, d), Offset(-d, 0)]) {
+          canvas.drawCircle(Offset(x, y) + o, d * 0.72, petal);
+        }
+      }
+    }
   }
 
   /// تطريز المصر (مثل مصر بو شنب): شريط عريض مايل فوق بلون عنابي وعليه نقشة حمرا وذهبية،

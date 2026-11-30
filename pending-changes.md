@@ -78,6 +78,18 @@
 
 ## مطبّق على localhost، ينتظر «ارفع»
 
+## مطبّق على localhost ومرفوع على battah.app — 2026-11-30، نسخة 1.0.26 (الموقع والسيرفر، والتطبيق: battah.aab للاختبار المغلق)
+- **أسلم: طبقة أعلى وتفخيم أقل** (app/assets/voices/aslam_*.wav، tools/voices/aslam_N.wav): clean.html بـ pitch=0.5 bass=-6 (نفس start/end)، وبعدها master.js و lipsync.js.
+- **بو شنب: طبقة أوطى وتفخيم أكثر** (app/assets/voices/bodhirs_*.wav، tools/voices/bodhirs_N.wav؛ القديمة بـ tools/voices/bodhirs_v1): clean.html `&only=pitch` (جديد: الطبقة والتفخيم بس على ملف جاهز) بـ pitch=-0.5 bass=3 من bodhirs_v1، وبعدها master.js و lipsync.js.
+- **صوت طاولة الباون أوطى 20%** (sounds.dart `gold` volume 0.8).
+- **أصوات بخيت 1–14** (app/assets/voices/bakheet_1..14.wav، tools/voices/bakheet_N.wav و bakheet_N_raw.wav، الأصل bakheet_set_raw.mp3/.wav من ElevenLabs؛ sounds.dart، lipsync.dart، master.js TRIM bakheet -2.5، capture_avatar_test و lipsync.html): المقاطع بترتيب الملف 1–14 (المستخدم ما يقدر يسمع، فلو طلع رقم غلط يقول). clean.html بدون pitch/bass (10: start=0.04 end=0.72، و14 انقصّ من 66.55 start=0.23 end=0.6)، وبعدها master.js و lipsync.js. يطلع للاعب والبوت.
+- **شخصية بخيت (بدوي عماني)** (avatars.dart `bakheet` و `_bedu` و `_kashmiri`، فم `smileOpen`؛ capture_avatar_test.dart `CHAR=bakheet`): عمره حوالي 40، بشرة سمرا، بدون لحية وشنب خفيف، ابتسامة بسيطة وعيون مبتسمة، دشداشة ترابية، مصر بأرضية رملية مرخي وزخرفته بلون واحد عنابي (ورود بأربع أوراق بشبكة معينات)، وطرفه نازل جنب الوجه لين الصدر ونهايته مثلث بحاشية عنابية وشرّابة. صار له صوت فهو **ظاهر** (characterNames، وبالسيرفر CHARACTERS).
+- **أصوات أسلم الجديدة 1–13** (app/assets/voices/aslam_1..13.wav، tools/voices/aslam_N.wav و aslam_N_raw.wav، lipsync.dart): من ملف ElevenLabs واحد (tools/voices/aslam_set2_raw.mp3/.wav): المقاطع 1–9 للأرقام 1–9، و11–14 للأرقام 10–13، والمقطعين 10 و15 تشويش. clean.html بدون pitch/bass (start=0.26)، وبعدها master.js (TRIM أسلم -2.5 باقي، علوه طلع مثل خصيب ومدحت) و lipsync.js. القديمة محفوظة بـ tools/voices/aslam_v1 (وبـ git).
+- **ود عمتيه يقول صوت 14** (app/assets/voices/wadamtih_14.wav، tools/voices/wadamtih_14.wav و wadamtih_14_raw.wav من Recording (20)، sounds.dart، lipsync.dart): clean.html بـ pitch=-1.3 bass=5 start=1.10 end=1.72، وبعدها master.js (-16 LUFS) و lipsync.js.
+- **صوت الشخصية رقم 14** (sounds.dart `VoiceEvent.power`، table.dart `landed`، widget_test.dart): يشتغل لما الشخصية تنزل خال الحكم أو الجوكر الصغير أو الكبير. الكبير فوق الصغير يشتغل 9 بس بدون 14. مو كل الشخصيات تقوله: اللي عندها تسجيل 14 بس (نضيف 14 لها بـ `Sfx.voices`). ينتظر تسجيلات المستخدم (تنظيف + master.js + lipsync.js).
+- **الشخصيات بدون أصوات مخفية** (server.js `CHARACTERS` و `VOICELESS`، avatars.dart `characterNames` و `voicelessCharacters`، wallet.dart `lockedChars` و `_voicelessCharPrices`، store.dart، net.dart): خلفان، مرهون، عبدو اليابس، المنضغط، بو حمدان ما تطلع للاعب ولا للبوت، والمتجر بدون قسم شخصيات. اللي كان مختارها تتبدل له، واللي اشتراها يبقى شراه بحسابه. الرسمات والأسعار باقية بالكود: لما نسجّل صوت لوحدة نرجّعها.
+- **اللاعبين يقدرون ياخذون نفس الشخصية** (server.js `takeChar`، main.dart `showCharacterPicker`، server/test/characters.test.js): بالغرفة والبحث والبديل. البوتات ما تتكرر، والبوت اللي معاه شخصية اللاعب ياخذ غيرها.
+
 ## مطبّق على localhost ومرفوع على battah.app — 2026-11-28، نسخة 1.0.25 (الموقع والسيرفر، والتطبيق ينتظر «ابني»)
 - **بريد التواصل بصفحة الخصوصية والحذف** (server.js `page`): support@battah.app بدل «—».
 - **كم لاعب يلعبون بصفحة البحث** (server.js `onlineCounts`، friends.dart `watchCounts`، main.dart): تحت زر «ابحث» «N يلعبون الحين»: اللاعبين الحقيقيين اللي يلعبون أونلاين أو يدوّرون بنفس عدد اللاعبين ونوع الدور والإشارة (بدون البوتات والتدريب والغرف المخصصة، والرسوم ما تفرق). يتحدّث كل 10 ثواني وهو بالصفحة، وصفر يطلع عادي.

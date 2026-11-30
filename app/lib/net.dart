@@ -12,6 +12,7 @@ import 'bad_names.dart';
 import 'friends.dart';
 import 'local_practice.dart';
 import 'progress.dart';
+import 'avatars.dart';
 import 'wallet.dart';
 
 /// إشارة (نوع أو أكثر، أو جوكر "J") أرسلها لاعب. تظهر للجميع ثانية ونص.
@@ -92,7 +93,7 @@ class GameClient extends ChangeNotifier {
     _saved = saved == null ? null : jsonDecode(saved) as Map<String, dynamic>;
     char = p.getString('char');
     // شخصية مقفلة (ما انشرت): ما تنستخدم
-    if (char != null && !Wallet.instance.owns('char', char!)) char = null;
+    if (char != null && (!characterNames.containsKey(char) || !Wallet.instance.owns('char', char!))) char = null;
     // أنميشن الشعار دايماً يطلع (انشال إعداده)
     intro = true;
     nameChangesUsed = p.getInt('nameChanges') ?? 0;

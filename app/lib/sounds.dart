@@ -114,13 +114,13 @@ class Sfx {
   static void win() => _play('win', volume: 0.5);
   static void lose() => _play('lose', volume: 0.5);
   // نبض القلب يتكرر طول ما الطاولة ذهبية
-  static void gold() => _play('gold', loop: true);
+  static void gold() => _play('gold', volume: 0.8, loop: true); // أوطى 20%
   static void stopGold() => _stop('gold');
   static void bawan() => _play('bawan');
 
-  /// أصوات الشخصيات الموجودة: `assets/voices/{id}_{رقم}.wav` (الأحداث من 1 لـ 13، شوف VoiceEvent)
+  /// أصوات الشخصيات الموجودة: `assets/voices/{id}_{رقم}.wav` (الأحداث من 1 لـ 14، شوف VoiceEvent؛ 14 بس للي سجّلوه)
   static final voices = <String, Set<int>>{ // final (مو const) عشان الاختبارات تقدر تضيف
-    'wadamtih': {1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13},
+    'wadamtih': {1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14},
     'aslam': {1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13},
     'fares': {1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13},
     'sulaiman': {1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13},
@@ -128,6 +128,7 @@ class Sfx {
     'medhat': {1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13},
     'khusaib': {1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13},
     'bodhirs': {1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13}, // بو شنب
+    'bakheet': {1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14},
   };
 
   static bool hasVoice(String? char, int event) => voices[char]?.contains(event) ?? false;
@@ -167,4 +168,6 @@ class VoiceEvent {
   static const bid6 = 1, bid7 = 2, bid8 = 3, gold = 4, made = 5, oppFailed = 6, pass = 7, majbur = 8, blueOverGrey = 9;
   // الشاري يختار الحكم
   static const trumpS = 10, trumpD = 11, trumpC = 12, trumpH = 13;
+  // نزول خال الحكم أو الجوكر الصغير أو الكبير (بس مو الكبير فوق الصغير: هذاك 9 بروحه). مو كل الشخصيات تقوله
+  static const power = 14;
 }

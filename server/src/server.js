@@ -30,19 +30,23 @@ const NAME_MAX = 10; // أطول اسم (حروف وأرقام ومسافات و
 
 // الشخصيات: البوت ياخذ اسم الشخصية، واللاعب ياخذ وجهها ويبقى اسمه
 const CHARACTERS = [
-  { id: 'khalfan', name: 'خلفان' },
   { id: 'khusaib', name: 'خصيب' },
-  { id: 'marhoon', name: 'مرهون' },
   { id: 'musabbah', name: 'سعيد' },
   { id: 'bodhirs', name: 'بو شنب' },
-  { id: 'abdo', name: 'عبدو اليابس' },
   { id: 'aslam', name: 'أسلم' },
-  { id: 'mundaghit', name: 'المنضغط' },
   { id: 'wadamtih', name: 'ود عمتيه' },
-  { id: 'buhamdan', name: 'بو حمدان' },
   { id: 'fares', name: 'فارس' },
   { id: 'sulaiman', name: 'سليمان' },
   { id: 'medhat', name: 'مدحت' },
+  { id: 'bakheet', name: 'بخيت' },
+];
+// شخصيات بدون أصوات: مخفية لين نسجّل لها (ترجع لـ CHARACTERS). المشتريات القديمة فيها تبقى محفوظة بالحساب
+const VOICELESS = [
+  { id: 'khalfan', name: 'خلفان' },
+  { id: 'marhoon', name: 'مرهون' },
+  { id: 'abdo', name: 'عبدو اليابس' },
+  { id: 'mundaghit', name: 'المنضغط' },
+  { id: 'buhamdan', name: 'بو حمدان' },
 ];
 
 // المتصدرين: ينحفظون بملف (DATA_DIR)، والقائمة تنحسب كل 3 ساعات
@@ -76,7 +80,7 @@ const apple = createApple({
   privateKey: process.env.APPLE_KEY_FILE ? fs.readFileSync(process.env.APPLE_KEY_FILE, 'utf8') : null,
 });
 const accounts = createAccounts({
-  file: path.join(DATA_DIR, 'accounts.json'), cleanName: (n) => cleanName(n), chars: CHARACTERS.map((c) => c.id), apple,
+  file: path.join(DATA_DIR, 'accounts.json'), cleanName: (n) => cleanName(n), chars: [...CHARACTERS, ...VOICELESS].map((c) => c.id), apple,
   onPurge: (a) => { const fc = a.save?.friendCode; if (fc) { board.remove(fc); forgetReports(fc); } },
 });
 const online = new Map(); // حساب -> { ws, session }: جهاز واحد بس بنفس الوقت
@@ -206,17 +210,35 @@ function createRoom(mode = E.PLAYERS, winScore = E.WIN_SCORE, signals = true) {
   return room;
 }
 
-// شخصية عشوائية ما أحد ماخذها بالغرفة
+// شخصية عشوائية ما أحد ماخذها بالغرفة (وإذا كلها مأخوذة، أي وحدة)
 function freeCharacter(room) {
   const used = new Set(room.seats.filter(Boolean).map((s) => s.char));
   const free = CHARACTERS.filter((c) => !used.has(c.id));
-  return free[Math.floor(Math.random() * free.length)];
+  const from = free.length ? free : CHARACTERS;
+  return from[Math.floor(Math.random() * from.length)];
 }
 
-// want: الشخصية اللي اختارها اللاعب (إذا موجودة وما أحد ماخذها)، وإلا وحدة عشوائية
+// اللاعب ياخذ شخصيته حتى لو لاعب ثاني ماخذها (عادي يتكررون). البوت اللي معاه نفس الشخصية ياخذ غيرها
+function takeChar(room, seat, id) {
+  seat.char = id;
+  for (const s of room.seats) {
+    if (s && s !== seat && s.bot && s.char === id) {
+      const other = freeCharacter(room);
+      s.char = other.id;
+      s.name = other.name;
+    }
+  }
+}
+
+// want: الشخصية اللي اختارها اللاعب (إذا موجودة)، وإلا وحدة عشوائية. البوتات ما تتكرر
 function newSeat(room, { name, ws = null, bot = false, want = null }) {
-  const taken = room.seats.some((s) => s && s.char === want);
-  const ch = (!taken && CHARACTERS.find((c) => c.id === want)) || freeCharacter(room);
+  const mine = !bot && CHARACTERS.find((c) => c.id === want);
+  if (mine) {
+    const seat = { name, token: crypto.randomUUID(), bot, ws, char: null };
+    takeChar(room, seat, mine.id);
+    return seat;
+  }
+  const ch = freeCharacter(room);
   return { name: bot ? ch.name : name, token: crypto.randomUUID(), bot, ws, char: ch.id };
 }
 
@@ -635,11 +657,10 @@ function handle(ws, msg) {
         if (j >= 0) leaveSearch(ctx.room, j);
       }
       clearTimeout(s.subTimer);
-      const others = room.seats.filter((x) => x && x !== s);
-      const want = CHARACTERS.find((c) => c.id === msg.char && !others.some((x) => x.char === c.id));
-      const ch = want || (others.some((x) => x.char === s.char) ? freeCharacter(room) : CHARACTERS.find((c) => c.id === s.char));
-      const seat = { name: cleanName(msg.name), token: crypto.randomUUID(), bot: false, ws, char: ch.id };
+      const want = CHARACTERS.find((c) => c.id === msg.char) || CHARACTERS.find((c) => c.id === s.char) || freeCharacter(room);
+      const seat = { name: cleanName(msg.name), token: crypto.randomUUID(), bot: false, ws, char: null };
       room.seats[i] = seat;
+      takeChar(room, seat, want.id);
       emitAll(room, { t: 'seatEvent', kind: 'sub', seat: i, name: seat.name, old: s.name, fc: ctx.fc, oldFc: s.fc }); // تنبيه للباقين (يوصل قبل ما ينضم البديل)
       ctx.room = room; ctx.token = seat.token;
       send(ws, { t: 'joined', code: room.code, token: seat.token });
@@ -665,18 +686,10 @@ function handle(ws, msg) {
         room.seats[seat] = other || null;
         break;
       }
-      case 'char': { // اختيار الشخصية في اللوبي: إذا معاها بوت ياخذ غيرها، وإذا معاها لاعب ما ينفع
+      case 'char': { // اختيار الشخصية في اللوبي: عادي نفس شخصية لاعب ثاني، وإذا معاها بوت ياخذ غيرها
         const ch = CHARACTERS.find((c) => c.id === msg.char);
         if (room.game || !ch) throw illegal('ما تقدر تغير الشخصية');
-        const holder = room.seats.find((s) => s && s.char === ch.id);
-        if (holder && holder !== room.seats[seat] && !holder.bot) throw illegal('الشخصية ماخذها لاعب ثاني');
-        room.seats[seat].char = ch.id;
-        if (holder && holder.bot) {
-          holder.char = null;
-          const other = freeCharacter(room);
-          holder.char = other.id;
-          holder.name = other.name;
-        }
+        takeChar(room, room.seats[seat], ch.id);
         break;
       }
       case 'mode': { // 6 أو 4 لاعبين

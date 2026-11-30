@@ -52,7 +52,7 @@ void main() async {
 const appFont = 'ElMessiri';
 
 /// رقم النسخة يطلع تحت الشاشة الرئيسية (نفس version في pubspec.yaml)
-const appVersion = '1.0.25';
+const appVersion = '1.0.26';
 
 class KoutApp extends StatefulWidget {
   final GameClient client;
@@ -1179,8 +1179,7 @@ void showInvite(BuildContext context, GameClient c) {
   );
 }
 
-/// اختيار الشخصية: كل الشخصيات بأسمائها، واللي ماخذها لاعب ثاني باهتة وما تنضغط
-/// (اللي مع بوت تنفع، والبوت ياخذ غيرها)
+/// اختيار الشخصية: كل الشخصيات بأسمائها. عادي نفس شخصية لاعب ثاني (والبوت اللي معاها ياخذ غيرها)
 void showCharacterPicker(BuildContext context, GameClient c) {
   showModalBottomSheet(
     context: context,
@@ -1194,10 +1193,6 @@ void showCharacterPicker(BuildContext context, GameClient c) {
         final inRoom = c.room != null;
         final mine = inRoom ? (c.seats[c.mySeat]?['char'] as String?) : c.char;
         final team = KoutColors.team(inRoom ? c.mySeat % 2 : 0);
-        final byPlayer = {
-          for (var i = 0; i < c.seats.length; i++)
-            if (i != c.mySeat && c.seats[i] != null && c.seats[i]!['bot'] != true) c.seats[i]!['char'] as String?: true,
-        };
         return SafeArea(
           child: Padding(
             padding: const EdgeInsets.fromLTRB(12, 14, 12, 12),
@@ -1209,11 +1204,9 @@ void showCharacterPicker(BuildContext context, GameClient c) {
                   child: Wrap(alignment: WrapAlignment.center, spacing: 6, runSpacing: 14, children: [
                     for (final e in characterNames.entries)
                       Opacity(
-                        opacity: byPlayer.containsKey(e.key) ? 0.35 : 1,
+                        opacity: 1,
                         child: Pressable(child: GestureDetector(
-                          onTap: byPlayer.containsKey(e.key)
-                              ? null
-                              : !Wallet.instance.owns('char', e.key)
+                          onTap: !Wallet.instance.owns('char', e.key)
                                   ? () {
                                       Sfx.tap();
                                       ScaffoldMessenger.of(ctx).showSnackBar(SnackBar(

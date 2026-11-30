@@ -89,8 +89,8 @@ const saveOf = (o = {}) => ({ name: 'مهند', char: 'aslam', ghawazi: 1000, ow
 
 test('prices match the app', () => {
   const dart = fs.readFileSync(path.join(__dirname, '../../app/lib/wallet.dart'), 'utf8');
-  const read = (name, kind) => Object.fromEntries([...dart.match(new RegExp(`const ${name} = \\{([^}]*)\\}`))[1].matchAll(/'(\w+)': (\d+)/g)].map((m) => [`${kind}:${m[1]}`, Number(m[2])]));
-  assert.deepStrictEqual({ ...read('lockedChars', 'char'), ...read('_tablePrices', 'table'), ...read('_bgPrices', 'bg') }, PRICES);
+  const read = (name, kind) => Object.fromEntries([...dart.match(new RegExp(`const (?:Map<String, int> )?${name} = \\{([^}]*)\\}`))[1].matchAll(/'(\w+)': (\d+)/g)].map((m) => [`${kind}:${m[1]}`, Number(m[2])]));
+  assert.deepStrictEqual({ ...read('lockedChars', 'char'), ...read('_voicelessCharPrices', 'char'), ...read('_tablePrices', 'table'), ...read('_bgPrices', 'bg') }, PRICES);
 });
 
 test('a save is cleaned, and a stale device cannot overwrite a newer one', () => {

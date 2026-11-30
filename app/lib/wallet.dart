@@ -48,7 +48,10 @@ const bgThemes = [
 ];
 
 /// الشخصيات المقفلة وسعرها (الباقي مجاني)
-const lockedChars = {'khalfan': 3000, 'marhoon': 2000, 'mundaghit': 1500, 'buhamdan': 1000};
+// الشخصيات اللي تنباع (فاضية الحين: كلها بدون أصوات ومخفية)
+const Map<String, int> lockedChars = {};
+// تنباع لما نسجّل لها أصوات (ترجع لـ lockedChars). تبقى مقفلة إلا لو اشتراها اللاعب من قبل
+const _voicelessCharPrices = {'khalfan': 3000, 'marhoon': 2000, 'mundaghit': 1500, 'buhamdan': 1000};
 const _charUsd = {'khalfan': '2.99\$','marhoon': '1.99\$', 'mundaghit': '1.49\$', 'buhamdan': '0.99\$'};
 const _tablePrices = {'blue': 300, 'maroon': 600, 'black': 1000};
 const _bgPrices = {'sand': 300, 'navy': 600, 'wood': 1000};
@@ -96,7 +99,7 @@ class Wallet extends ChangeNotifier {
   BgTheme get bgTheme => bgThemes.firstWhere((b) => b.id == bg, orElse: () => bgThemes.first);
 
   bool owns(String kind, String id) => switch (kind) {
-        'char' => !lockedChars.containsKey(id) || owned.contains('char:$id'),
+        'char' => !(lockedChars.containsKey(id) || _voicelessCharPrices.containsKey(id)) || owned.contains('char:$id'),
         'table' => id == tableThemes.first.id || owned.contains('table:$id'),
         _ => id == bgThemes.first.id || owned.contains('bg:$id'),
       };

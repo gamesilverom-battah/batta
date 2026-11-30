@@ -320,10 +320,15 @@ class _TableScreenState extends State<TableScreen> with TickerProviderStateMixin
     bool landed(Map<String, dynamic> t, List<Map<String, dynamic>> before) {
       if (!_landed.add('${t['card']}')) return false;
       final seat = t['seat'] as int;
-      if (t['card'] == 'JB' && before.any((x) => x['card'] == 'JG')) _say(seat, VoiceEvent.blueOverGrey);
-      // الجوكرين وآص الحكم: موجة برتقالية مثل قطرة ماي تطلع من مكان الورقة لما توصل الطاولة
       final trump = v['trump'];
-      if (t['card'] == 'JB' || t['card'] == 'JG' || (trump is String && t['card'] == '$trump-14')) _dropRipple(_rel(seat, n));
+      final power = t['card'] == 'JB' || t['card'] == 'JG' || (trump is String && t['card'] == '$trump-14');
+      if (t['card'] == 'JB' && before.any((x) => x['card'] == 'JG')) {
+        _say(seat, VoiceEvent.blueOverGrey); // 9 بروحه، بدون 14
+      } else if (power) {
+        _say(seat, VoiceEvent.power);
+      }
+      // الجوكرين وآص الحكم: موجة برتقالية مثل قطرة ماي تطلع من مكان الورقة لما توصل الطاولة
+      if (power) _dropRipple(_rel(seat, n));
       if (c.slapPending.remove(seat)) {
         _slapRel = _rel(seat, n);
         _slap.forward(from: 0);

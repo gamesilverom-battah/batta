@@ -24,6 +24,7 @@ const _chars = [
   ('fares', 'فارس'),
   ('sulaiman', 'سليمان'),
   ('medhat', 'مدحت'),
+  ('bakheet', 'بخيت'),
 ];
 
 void main() {
@@ -32,7 +33,7 @@ void main() {
     tester.view.physicalSize = const Size(300, 300);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
-    for (final id in ['wadamtih', 'aslam']) {
+    for (final id in ['wadamtih', 'aslam', 'bakheet']) {
       for (var i = 0; i <= 10; i++) {
         await tester.pumpWidget(RepaintBoundary(
           key: const ValueKey('m'),
@@ -61,7 +62,7 @@ void main() {
       child: Container(
         color: const Color(0xFFBDAE8D),
         alignment: const Alignment(0, 0.7),
-        child: const CharacterAvatar(charId: 'medhat', size: 340, ring: KoutColors.teamBlue, background: KoutColors.teamBlue),
+        child: CharacterAvatar(charId: Platform.environment['CHAR'] ?? 'medhat', size: 340, ring: KoutColors.teamBlue, background: KoutColors.teamBlue),
       ),
     ));
     await tester.runAsync(() async {

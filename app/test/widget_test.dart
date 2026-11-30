@@ -184,6 +184,7 @@ void main() {
     c.notifyListeners();
     await tester.pump(const Duration(milliseconds: 100));
     expect(Sfx.voiceLog.last, 'wadamtih_9');
+    expect(Sfx.voiceLog.where((v) => v.endsWith('_14')), isEmpty, reason: 'بدون تسجيل 14 ما يطلع');
     // الشاري ود عمتيه يوصل
     c.view = playingView()
       ..['phase'] = 'roundEnd'
@@ -194,6 +195,45 @@ void main() {
     c.notifyListeners();
     await tester.pump(const Duration(milliseconds: 100));
     expect(Sfx.voiceLog.last, 'wadamtih_5');
+    await tester.pump(const Duration(seconds: 3));
+  });
+
+  testWidgets('voice 14: trump ace or a joker, but a big joker over the small one says only 9', (tester) async {
+    tester.view.physicalSize = const Size(400, 860);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    Sfx.voices['khusaib'] = {...Sfx.voices['khusaib']!, 14}; // خصيب (مقعد 1) سجّل 14، سعيد (مقعد 0) لا
+    addTearDown(() => Sfx.voices['khusaib']!.remove(14));
+    Sfx.voiceLog.clear();
+    final c = tableClient(playingView());
+    await tester.pumpWidget(KoutApp(client: c));
+    await tester.pump(const Duration(milliseconds: 400));
+    // لمّة جديدة: الطاولة تفضى وبعدها تنزل الأوراق
+    Future<void> trick(List<Map<String, Object>> cards) async {
+      for (final t in [<Map<String, Object>>[], cards]) {
+        c.view = playingView()..['trick'] = t;
+        c.notifyListeners();
+        await tester.pump(const Duration(milliseconds: 100));
+      }
+    }
+
+    await trick([{'seat': 1, 'card': 'S-14'}]); // خال الحكم (الحكم شريا)
+    expect(Sfx.voiceLog, ['khusaib_14']);
+    await trick([{'seat': 1, 'card': 'H-14'}]); // آص مو حكم: ولا شي
+    await trick([{'seat': 1, 'card': 'JG'}]);
+    expect(Sfx.voiceLog, ['khusaib_14', 'khusaib_14']);
+    await trick([{'seat': 0, 'card': 'D-3'}, {'seat': 1, 'card': 'JB'}]);
+    expect(Sfx.voiceLog.last, 'khusaib_14');
+    expect(Sfx.voiceLog.length, 3);
+    await trick([{'seat': 0, 'card': 'C-14'}]); // سعيد بدون 14: ما يقول شي
+    expect(Sfx.voiceLog.length, 3);
+    // جولة جديدة: الكبير فوق الصغير يقول 9 بس
+    c.view = playingView()..['round'] = 2;
+    c.notifyListeners();
+    await tester.pump(const Duration(milliseconds: 100));
+    Sfx.voiceLog.clear();
+    await trick([{'seat': 2, 'card': 'JG'}, {'seat': 1, 'card': 'JB'}]);
+    expect(Sfx.voiceLog, ['khusaib_9']);
     await tester.pump(const Duration(seconds: 3));
   });
 

@@ -209,7 +209,8 @@ function draw(id, y) {
   draw('before', raw);
   // &pitch=-1.5 (نصف درجات) و &bass=5 (dB) للتفخيم
   const pitch = Number(q.get('pitch') || 0), bass = Number(q.get('bass') || 0);
-  const clean = trimAndLevel(liftTail(await warm(pitchDown(highpass(denoise(raw), 90), pitch), bass)));
+  // &only=pitch: تغيير الطبقة (و&bass للتفخيم، بالسالب أقل) بس على ملف جاهز (بدون تنظيف ولا قص ولا علو؛ master.js يضبط العلو بعدها)
+  const clean = q.get('only') === 'pitch' ? await warm(pitchDown(raw, pitch), bass) : trimAndLevel(liftTail(await warm(pitchDown(highpass(denoise(raw), 90), pitch), bass)));
   draw('after', clean);
   await fetch('/save?name=' + q.get('out'), { method: 'POST', body: wav(clean) });
   document.title = 'done';

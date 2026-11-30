@@ -181,10 +181,7 @@ void main() {
       await _tap(tester, find.byIcon(Icons.arrow_back).first);
       await _tap(tester, find.text('التفضيلات'));
       await _shot(tester, 'build/preview_store_${name}_prefs.png');
-      await _tap(tester, find.text('مرهون'));
-      await tester.pump(const Duration(milliseconds: 400));
-      await _shot(tester, 'build/preview_store_${name}_focus.png');
-      await _tap(tester, find.byIcon(Icons.arrow_back).first);
+      expect(find.text('مرهون'), findsNothing, reason: 'الشخصيات بدون أصوات مخفية');
       await _tap(tester, find.byIcon(Icons.arrow_back).first);
       await _tap(tester, find.text('التحديات'));
       await _shot(tester, 'build/preview_store_${name}_challenges.png');
