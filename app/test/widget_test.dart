@@ -237,6 +237,42 @@ void main() {
     await tester.pump(const Duration(seconds: 3));
   });
 
+  testWidgets('the decisive trick: the winning card lifts, then the character speaks, then the win sound', (tester) async {
+    tester.view.physicalSize = const Size(400, 860);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    Sfx.voices['khusaib'] = {...Sfx.voices['khusaib']!};
+    final c = tableClient(playingView()..['trickNo'] = 8);
+    await tester.pumpWidget(KoutApp(client: c));
+    await tester.pump(const Duration(milliseconds: 400));
+    Sfx.playLog.clear();
+    // آخر لمّة: الشاري (خصيب، مقعد 1) ياخذها ويجيب الجولة
+    c.view = playingView()
+      ..['buyer'] = 1
+      ..['phase'] = 'roundEnd'
+      ..['trickNo'] = 9
+      ..['trick'] = []
+      ..['legalCards'] = []
+      ..['canSignal'] = false
+      ..['lastTrick'] = {'winner': 1, 'cards': [{'seat': 0, 'card': 'H-2'}, {'seat': 1, 'card': 'H-14'}, {'seat': 2, 'card': 'H-3'}, {'seat': 3, 'card': 'H-4'}]}
+      ..['lastRound'] = {'type': 'made', 'team': 1, 'points': 7, 'buyer': 1, 'bid': 7, 'majbur': false, 'tricksWon': [2, 7]};
+    c.notifyListeners();
+    // الشخصية تتكلم أول ما يخلص صوت الارتفاع (قبل ما يخلص اللمّ)
+    for (var i = 0; i < 40 && !Sfx.playLog.contains('lift'); i++) {
+      await tester.pump(const Duration(milliseconds: 20));
+    }
+    expect(Sfx.playLog, contains('lift'));
+    expect(Sfx.playLog, isNot(contains('khusaib_5')));
+    await tester.pump(const Duration(milliseconds: 120));
+    expect(Sfx.playLog, contains('khusaib_5'));
+    expect(Sfx.playLog, isNot(contains('win')));
+    for (var i = 0; i < 30; i++) {
+      await tester.pump(const Duration(milliseconds: 100));
+    }
+    final order = Sfx.playLog.where((e) => e == 'lift' || e == 'khusaib_5' || e == 'win').toList();
+    expect(order, ['lift', 'khusaib_5', 'win']);
+  });
+
   testWidgets('bawan win, bawan fail or a big joker loss: the winning team says 6; match win: the winning team says 5', (tester) async {
     tester.view.physicalSize = const Size(400, 860);
     tester.view.devicePixelRatio = 1;

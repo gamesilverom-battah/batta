@@ -57,6 +57,8 @@ android {
     buildTypes {
         release {
             signingConfig = if (keyProps.isEmpty) signingConfigs.getByName("debug") else signingConfigs.getByName("upload")
+            // قواعد تمنع R8 يشيل كود WorkManager (بدونها النسخة تقفل أول ما تفتح)
+            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
         }
     }
 }

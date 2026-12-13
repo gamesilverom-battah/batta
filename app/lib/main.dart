@@ -34,6 +34,7 @@ void main() async {
   await Wallet.instance.load();
   await Progress.instance.load();
   await Friends.instance.load();
+  await Leaderboard.instance.load(); // آخر متصدرين محفوظين: يطلعون على طول بدون ما ننتظر السيرفر
   await Age.instance.load();
   await client.loadPrefs();
   // رابط غرفة: اللعبة تفتح على هالغرفة بس
@@ -52,7 +53,7 @@ void main() async {
 const appFont = 'ElMessiri';
 
 /// رقم النسخة يطلع تحت الشاشة الرئيسية (نفس version في pubspec.yaml)
-const appVersion = '1.0.26';
+const appVersion = '1.0.29';
 
 class KoutApp extends StatefulWidget {
   final GameClient client;
@@ -290,6 +291,7 @@ class HomeScreen extends StatefulWidget {
 class _HomeScreenState extends State<HomeScreen> {
   @override
   void dispose() {
+    Friends.instance.removeListener(_netChanged);
     Friends.instance.stopCounts(); // يوقف سؤال «كم لاعب»
     _name.dispose();
     _code.dispose();
@@ -349,9 +351,17 @@ class _HomeScreenState extends State<HomeScreen> {
         _page = _Page.store;
       });
 
+  // النت انقطع أو رجع: أطوار الأونلاين تتظلل أو ترجع
+  bool _wasOffline = false;
+  void _netChanged() {
+    if (Friends.instance.offline != _wasOffline && mounted) setState(() => _wasOffline = Friends.instance.offline);
+  }
+
   @override
   void initState() {
     super.initState();
+    _wasOffline = Friends.instance.offline;
+    Friends.instance.addListener(_netChanged);
     // نجهّز الورق والأصوات من الشاشة الرئيسية، عشان ما تتأخر أول مرة تظهر باللعب
     // كان بدور (فصل عليه النت، أو انقفلت اللعبة، أو طلع): نسأله يرجع
     WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -519,10 +529,12 @@ class _HomeScreenState extends State<HomeScreen> {
     final logo = wide ? min(h * 0.3, 120.0) : min(h * 0.19, 125.0);
     final free = h - logo - (wide ? 90 : 50);
     final w = min(wide ? min((box.maxWidth - 72) / 4, free / cardRatio) : min((box.maxWidth - 40) / 2, (free - 12) / 2 / cardRatio), 240.0) * (wide ? 0.8 : 0.74);
+    // النت مقطوع: الأطوار اللي تحتاج نت تتظلل وما تنفتح (التدريب يبقى)
+    final offline = Friends.instance.offline;
     final cards = [
-      MenuCard(width: w, suit: 'S', ring: 6, title: tr('6 لاعبين'), subtitle: tr('العب أونلاين'), onTap: () => _choosePlayers(6)),
-      MenuCard(width: w, suit: 'D', ring: 4, title: tr('4 لاعبين'), subtitle: tr('العب أونلاين'), onTap: () => _choosePlayers(4)),
-      MenuCard(width: w, suit: 'C', icon: Icons.vpn_key, title: tr('غرفة مخصصة'), subtitle: tr('ولّف ربعك بكود الغرفة'), onTap: () => setState(() => _page = _Page.custom)),
+      MenuCard(width: w, suit: 'S', ring: 6, title: tr('6 لاعبين'), subtitle: tr('العب أونلاين'), offline: offline, onTap: () => _choosePlayers(6)),
+      MenuCard(width: w, suit: 'D', ring: 4, title: tr('4 لاعبين'), subtitle: tr('العب أونلاين'), offline: offline, onTap: () => _choosePlayers(4)),
+      MenuCard(width: w, suit: 'C', icon: Icons.vpn_key, title: tr('غرفة مخصصة'), subtitle: tr('ولّف ربعك بكود الغرفة'), offline: offline, onTap: () => setState(() => _page = _Page.custom)),
       MenuCard(width: w, suit: 'H', icon: Icons.school, title: tr('تدريب'), subtitle: tr('تمرّن مع البوتات بدون وقت'), onTap: () => setState(() => _page = _Page.practice)),
     ];
     final sideScale = wide ? 1.0 : 1.2;

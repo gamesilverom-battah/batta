@@ -1,4 +1,7 @@
+import 'dart:convert';
+
 import 'package:flutter/material.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 import 'avatars.dart';
 import 'cards.dart';
@@ -40,8 +43,23 @@ class Leaderboard extends ChangeNotifier {
 
   List<LeaderEntry> of(LeaderPeriod p) => lists[p] ?? const [];
 
+  static const _key = 'leaderboard';
+
+  /// آخر قائمة وصلت من السيرفر محفوظة بالجوال: تطلع على طول (حتى بدون نت)، وتتحدّث لما يرد السيرفر
+  Future<void> load() async {
+    try {
+      final raw = (await SharedPreferences.getInstance()).getString(_key);
+      if (raw != null) _apply(jsonDecode(raw) as Map<String, dynamic>);
+    } catch (_) {}
+  }
+
   /// من السيرفر: {day: [...], week: [...], me: {day: 3, week: null}}
   void fromServer(Map<String, dynamic> m) {
+    _apply(m);
+    SharedPreferences.getInstance().then((p) => p.setString(_key, jsonEncode({'day': m['day'], 'week': m['week'], 'me': m['me']}))).catchError((_) => true);
+  }
+
+  void _apply(Map<String, dynamic> m) {
     final me = (m['me'] as Map?) ?? const {};
     for (final p in LeaderPeriod.values) {
       final rank = me[p.name] as int?;

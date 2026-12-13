@@ -26,7 +26,7 @@ const SEARCH_MS = Number(process.env.SEARCH_MS ?? 90000); // أقصى وقت ب�
 const SUB_AFTER_MS = Number(process.env.SUB_AFTER_MS ?? 120000); // لاعب أونلاين فصل: بعد دقيقتين ندوّر بديل (والبوت يلعب مكانه من أول ما يفصل)
 const CANCEL_MS = Number(process.env.CANCEL_MS ?? 120000); // كل اللاعبين فصلوا: بعد دقيقتين ينلغي الدور (خسارة للكل)
 const PING_MS = Number(process.env.PING_MS ?? 10000); // فحص الاتصال: اللي ما يرد لين الفحص الجاي ينحسب فاصل (10 لين 20 ثانية)
-const NAME_MAX = 10; // أطول اسم (حروف وأرقام ومسافات ورموز)
+const NAME_MAX = 13; // أطول اسم (حروف وأرقام ومسافات ورموز)
 
 // الشخصيات: البوت ياخذ اسم الشخصية، واللاعب ياخذ وجهها ويبقى اسمه
 const CHARACTERS = [

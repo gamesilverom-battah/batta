@@ -134,7 +134,7 @@ class GameClient extends ChangeNotifier {
   }
 
   /// أطول اسم (حروف وأرقام ومسافات ورموز)، نفس السيرفر
-  static const nameMax = 10;
+  static const nameMax = 13;
 
   /// اسمه أطول من المسموح (من النسخ القديمة): لازم يغيّره، وما ينحسب من المرات المجانية
   bool get nameTooLong => name.characters.length > nameMax;
@@ -383,6 +383,11 @@ class GameClient extends ChangeNotifier {
     await _savePrefs();
     final msg = {'t': 'search', ...versionInfo, 'mode': mode, 'score': score, 'signals': signalsOn, 'name': name, 'char': ?char, 'fc': Friends.instance.myCode, 'profile': Progress.instance.publicProfile()};
     _lastSearch = msg;
+    // صفحة البحث تطلع على طول (ما تنتظر السيرفر). ردّ السيرفر يبدّل هالغرفة المؤقتة بالحقيقية
+    room = {
+      't': 'room', 'search': true, 'pending': true, 'mode': mode, 'winScore': score, 'signals': signalsOn, 'started': false, 'you': 0,
+      'seats': [{'name': name, 'char': char, 'bot': false, 'connected': true}, for (var i = 1; i < mode; i++) null],
+    };
     _open(() => _send(msg));
   }
 
@@ -461,6 +466,7 @@ class GameClient extends ChangeNotifier {
       } else {
         connecting = false;
         error = tr('ما قدرت أتصل بالسيرفر، تأكد من الإنترنت وحاول مرة ثانية');
+        if (room?['pending'] == true) room = null; // يرجع من صفحة البحث للقائمة
         notifyListeners();
       }
     });
@@ -543,6 +549,7 @@ class GameClient extends ChangeNotifier {
         });
       case 'error':
         error = m['msg'] as String;
+        if (room?['pending'] == true) room = null; // السيرفر رفض البحث: يرجع للقائمة
         // السيرفر رفض حركتي: نرجع للحالة الصحيحة
         if (_serverView != null) view = _serverView;
       case 'update':

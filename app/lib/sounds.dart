@@ -74,7 +74,10 @@ class Sfx {
     }
   }
 
+  static final playLog = <String>[]; // ترتيب الأصوات اللي انطلبت، المؤثرات والشخصيات (للاختبارات)
+
   static Future<void> _play(String name, {double volume = 1, bool loop = false}) async {
+    playLog.add(name);
     if (muted || (_sfx == 0 && !loop)) return; // الصوت المتكرر يشتغل بدون علو، عشان يرجع لما تفتح الصوت
     final asset = 'sounds/$name.wav';
     _volumes[asset] = volume;
@@ -143,6 +146,7 @@ class Sfx {
   static Future<void> voice(int seat, String char, int event, {double pan = 0, void Function()? onStart}) async {
     if (!hasVoice(char, event)) return;
     voiceLog.add('${char}_$event');
+    playLog.add('${char}_$event');
     if (muted || !voiceOn || voiceVolume == 0) return;
     final me = Object();
     try {

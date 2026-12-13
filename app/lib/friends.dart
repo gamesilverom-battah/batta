@@ -129,6 +129,15 @@ class Friends extends ChangeNotifier {
   void Function(bool up)? onLink;
   void send(Map<String, dynamic> m) => _send(m);
 
+  /// النت مقطوع (ما قدرنا نتصل بالسيرفر أو انقطع الاتصال): أطوار الأونلاين بالقائمة تتظلل.
+  /// يرجع false أول ما يرجع الاتصال (نحاول كل 10 ثواني)
+  bool offline = false;
+  void _setOffline(bool v) {
+    if (offline == v) return;
+    offline = v;
+    notifyListeners();
+  }
+
   /// دعوة وصلتني من صديق لغرفته
   ({String from, String code})? invite;
 
@@ -148,11 +157,13 @@ class Friends extends ChangeNotifier {
     try {
       ch = WebSocketChannel.connect(Uri.parse(_url));
     } catch (_) {
+      _setOffline(true);
       return _scheduleRetry();
     }
     _ch = ch;
     ch.ready.then((_) {
       if (_ch != ch) return;
+      _setOffline(false);
       _hello();
       refresh();
       requestLeaderboard();
@@ -174,6 +185,7 @@ class Friends extends ChangeNotifier {
 
   void _drop() {
     _ch = null;
+    _setOffline(true);
     onLink?.call(false);
     _sub?.cancel();
     _poll?.cancel();

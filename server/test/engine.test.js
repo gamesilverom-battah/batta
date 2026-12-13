@@ -951,20 +951,31 @@ test('mate ruffed a side suit and the bot is void too: it leaves the trick to it
   assert.strictEqual(Bot.decide(s, 0).card, 'S-3');
 });
 
-test('mate (buyer) leads the queen of trump: the bot plays its king, not the joker; joker only if an opponent beat the queen', () => {
+test('mate (buyer) leads a trump that is not sure to win: the bot throws the joker, unless it holds the highest trump left', () => {
   const s = E.createMatch({ khabis: 5 });
   Object.assign(s, { phase: 'playing', trump: 'S', currentBid: 6, buyer: 4, greyPlayed: true, trickNo: 3, turn: 0, played: [] });
   // الشاري (4) زميل البوت (0) افتتح بالبنت (والخال ما نزل)، والخصم (5) رمى حكم أصغر، وباقي خصوم بعد البوت
   s.hands[0] = ['S-13', E.BLUE, 'H-5', 'D-6', 'C-9', 'C-4', 'D-11'];
+  // البنت مو مضمونة (الخال برا) والشايب مو أكبر حكم باقي: يرمي الجوكر
   s.trick = [{ seat: 4, card: 'S-12' }, { seat: 5, card: 'S-4' }];
+  assert.strictEqual(Bot.decide(s, 0).card, E.BLUE);
+  // الخال نزل قبل: الشايب صار أكبر حكم باقي، يرميه ويخلي الجوكر
+  s.played = ['S-14'];
   assert.strictEqual(Bot.decide(s, 0).card, 'S-13');
+  s.played = [];
   // الخصم غلب البنت بالخال: الحين يرمي الجوكر
   s.trick = [{ seat: 4, card: 'S-12' }, { seat: 5, card: 'S-14' }];
   assert.strictEqual(Bot.decide(s, 0).card, E.BLUE);
-  // ما عنده حكم والبنت تفوز: ما يضيّع الجوكر، يرمي أصغر ورقة
+  // ما عنده حكم والبنت تفوز بس مو مضمونة: يرمي الجوكر
   s.hands[0] = [E.BLUE, 'H-5', 'D-6', 'C-9', 'C-4', 'D-11', 'H-12'];
   s.trick = [{ seat: 4, card: 'S-12' }, { seat: 5, card: 'S-4' }];
-  assert.strictEqual(Bot.decide(s, 0).card, 'C-4');
+  assert.strictEqual(Bot.decide(s, 0).card, E.BLUE);
+  // الخصوم كلهم بان إنهم خلص حكمهم (رموا غير حكم على افتتاح بحكم بلمّة قبل): يأجّل الجوكر ويرمي أصغر ورقة
+  s.tricks = [{ cards: [{ seat: 4, card: 'S-5' }, { seat: 5, card: 'H-6' }, { seat: 0, card: 'S-6' }, { seat: 1, card: 'D-7' }, { seat: 2, card: 'S-7' }, { seat: 3, card: 'C-8' }], winner: 2 }];
+  s.played = ['S-5', 'H-6', 'S-6', 'D-7', 'S-7', 'C-8'];
+  assert.strictEqual(Bot.decide(s, 0).card, 'C-4', 'الخصوم كلهم خلص حكمهم: يأجّل الجوكر');
+  s.tricks = [];
+  s.played = [];
 });
 
 test('mate ruffed and is winning: the bot does not throw the big joker over it (unless it could get stuck with it soon)', () => {
@@ -1024,8 +1035,8 @@ test('bot: discarding on a small-joker lead does not prove a player is out of tr
   s.trick = [{ seat: 2, card: 'S-3' }, { seat: 3, card: 'H-5' }, { seat: 4, card: 'D-2' }, { seat: 5, card: 'C-4' }];
   // 1 رمى غير الحكم بس على افتتاح الصغير (أي ورقة مسموحة): يمكن عنده حكم ويغلب زميله
   s.tricks = [{ cards: [{ seat: 2, card: E.GREY }, { seat: 3, card: 'H-6' }, { seat: 4, card: 'S-6' }, { seat: 5, card: 'D-7' }, { seat: 0, card: 'S-7' }, { seat: 1, card: 'C-9' }], winner: 2 }];
-  // 1 يلعب بعده: يرفع على حكم زميله بدل ما يخليها
-  assert.strictEqual(Bot.decide(s, 0).card, 'S-10');
+  // 1 يلعب بعده وحكم زميله مو مضمون: يرمي الجوكر (القاعدة الجديدة)، مو يعتبر 1 خلص حكمه
+  assert.strictEqual(Bot.decide(s, 0).card, E.BLUE);
 });
 
 test('bot: against a bid of 8, on a trump opening the buyer\'s opponents keep the trump ace and the small joker', () => {

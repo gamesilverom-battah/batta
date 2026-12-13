@@ -17,6 +17,9 @@ class AudioEngine {
     final p = AudioPlayer();
     _players[channel] = p;
     await p.setAudioContext(_context);
+    // الافتراضي ReleaseMode.release: بأندرويد stop() يفضّي الملف من الذاكرة، فالصوت المحمّل
+    // مسبقاً يصير ساكت للأبد (كانت كل المؤثرات ساكتة بنسخة الجوال، وأصوات الشخصيات سليمة لأنها تتحمّل كل مرة)
+    await p.setReleaseMode(ReleaseMode.stop);
     p.onPlayerComplete.listen((_) => _finish(channel));
     return p;
   }
@@ -48,7 +51,8 @@ class AudioEngine {
     await p.setReleaseMode(loop ? ReleaseMode.loop : ReleaseMode.stop);
     await p.setVolume(volume);
     await p.setBalance(pan).catchError((_) {}); // مو كل الأجهزة تدعمه
-    if (_sources[channel] != asset) {
+    // احتياط: لو المشغّل فضّى الملف لأي سبب، نحمّله من جديد
+    if (_sources[channel] != asset || p.source == null) {
       await p.setSource(AssetSource(asset));
       _sources[channel] = asset;
     }

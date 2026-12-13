@@ -30,14 +30,13 @@ class LevelBadge extends StatelessWidget {
       dimension: size,
       child: CustomPaint(
         painter: _BadgePainter(t, metal: metalOf(lv)),
-        // الرقم بنص الدائرة بالضبط (الخط العربي فيه فراغ تحت الأرقام، فينزل شوي)
+        // الرقم بنص الدائرة بالضبط: ارتفاع السطر نفس حجم الخط وبدون فراغ الخط فوق وتحت
+        // (قسناه من لقطة جوال: كذا يطلع بالنص، والإزاحة لتحت اللي كانت هنا تنزّله شوي)
         child: Stack(clipBehavior: Clip.none, children: [
           Positioned.fromRect(
             rect: Rect.fromCircle(center: Offset(size / 2, size * _centerY(t)), radius: d / 2),
             child: Center(
-              child: Transform.translate(
-                offset: Offset(0, fs * 0.1),
-                child: Text(
+              child: Text(
                   '$lv',
                   textDirection: TextDirection.ltr,
                   textAlign: TextAlign.center,
@@ -52,7 +51,6 @@ class LevelBadge extends StatelessWidget {
                     shadows: const [Shadow(color: Colors.black, blurRadius: 2)],
                   ),
                 ),
-              ),
             ),
           ),
         ]),

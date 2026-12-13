@@ -46,9 +46,9 @@ async function onlineGame(opts) {
   return { a, b, code, room: rooms.get(code), tokenA: a.last('joined').token };
 }
 
-test('names are cut to 10 characters, and Khalfan is short', async () => {
-  assert.strictEqual(cleanName('١٢٣٤٥٦٧٨٩٠ABC'), '١٢٣٤٥٦٧٨٩٠');
-  assert.strictEqual(cleanName('خلفان التفق زيادة'), 'خلفان التف');
+test('names are cut to 13 characters', async () => {
+  assert.strictEqual(cleanName('١٢٣٤٥٦٧٨٩٠ABCDE'), '١٢٣٤٥٦٧٨٩٠ABC');
+  assert.strictEqual(cleanName('خلفان التفق زيادة'), 'خلفان التفق ز');
   assert.strictEqual(cleanName('  '), 'لاعب');
 });
 

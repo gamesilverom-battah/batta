@@ -211,6 +211,14 @@ String _decidePlay(Match state, int seat) {
   if (lead.seat == state.buyer && lead.seat != seat && teamOf(lead.seat) == myTeam && !isJoker(lead.card) && lead.card[0] == trump) {
     if (mateWinning) {
       final mateCard = winningCard();
+      // زميله الشاري افتتح بحكم مو مضمون (مو أكبر حكم باقي، وباقي خصم يلعب بعده) ومعه جوكر:
+      // يرمي أكبر حكم باقي إذا عنده، وإلا الجوكر. (إذا الخصوم كلهم بان إنهم خلص حكمهم، فوق يأجّل الجوكر ويرمي أصغر ورقة)
+      if (laterOpp && !isJoker(mateCard) && !isTopLeft(mateCard) && hand.any(isJoker)) {
+        final myTop = trumps.isNotEmpty ? _highest(trumps, trump) : null;
+        if (myTop != null && isTopLeft(myTop) && wins(myTop)) return myTop;
+        final joker = winningJoker();
+        if (joker != null) return joker;
+      }
       if (trumps.isNotEmpty) {
         final up = trumps.where(wins).toList();
         if (laterOpp && !isJoker(mateCard) && !isTopLeft(mateCard) && up.isNotEmpty) return _highest(up, trump);

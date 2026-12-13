@@ -42,5 +42,15 @@
     * https://docs.flutter.dev/platform-integration/web/initialization
   -->
   <script src="flutter_bootstrap.js" async></script>
+  <script>
+    // الشاشة ما تطفي وهي مفتوحة (بالمتصفحات اللي تدعم Wake Lock)، ونطلبها مرة ثانية لما يرجع للصفحة
+    (function () {
+      if (!('wakeLock' in navigator)) return;
+      var ask = function () { if (document.visibilityState === 'visible') navigator.wakeLock.request('screen').catch(function () {}); };
+      document.addEventListener('visibilitychange', ask);
+      document.addEventListener('pointerdown', ask, { once: true });
+      ask();
+    })();
+  </script>
 </body>
 </html>

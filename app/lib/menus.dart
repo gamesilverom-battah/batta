@@ -5,7 +5,7 @@ import 'package:url_launcher/url_launcher.dart';
 
 import 'cards.dart';
 import 'i18n.dart';
-import 'main.dart' show ChromeBackground, showErrors;
+import 'main.dart' show ChromeBackground, appFont, showErrors;
 import 'account.dart';
 import 'ads.dart';
 import 'account_panel.dart';
@@ -59,7 +59,7 @@ class PageSwitcher extends StatelessWidget {
         switchOutCurve: Curves.easeIn,
         transitionBuilder: (page, a) => FadeTransition(
           opacity: a,
-          child: SlideTransition(position: Tween(begin: const Offset(0.04, 0), end: Offset.zero).animate(a), child: page),
+          child: SlideTransition(position: Tween(begin: const Offset(0.04, 0), end: Offset.zero).animate(a), child: RepaintBoundary(child: page)),
         ),
         layoutBuilder: (current, previous) => Stack(fit: StackFit.expand, children: [...previous, ?current]),
         child: KeyedSubtree(key: ValueKey(id), child: child),
@@ -71,16 +71,32 @@ class PageSwitcher extends StatelessWidget {
             ? Alignment.center
             : Alignment((o.dx / box.maxWidth) * 2 - 1, (o.dy / box.maxHeight) * 2 - 1);
         return AnimatedSwitcher(
-          duration: const Duration(milliseconds: 240),
-          switchInCurve: Curves.easeOutCubic,
-          switchOutCurve: Curves.easeInCubic,
+          duration: const Duration(milliseconds: 340),
+          reverseDuration: const Duration(milliseconds: 340),
+          switchInCurve: Curves.easeOutQuart,
+          switchOutCurve: Curves.easeInQuart,
           transitionBuilder: (page, a) {
             final incoming = page.key == ValueKey(id);
-            // داخل: الجديدة من صغيرة لمكانها، والقديمة تكبر (كأنك دخلت فيها). رجوع: بالعكس
-            final from = incoming ? (back ? 1.25 : 0.2) : (back ? 0.8 : 1.8);
+            // تكبير من الكرت: الصفحة الجديدة تطلع من مكان الكرت اللي انضغط (من 60% لحجمها) وتبين بسرعة،
+            // والقديمة تكبر شوي ورا وتختفي بأول الحركة، عشان الصفحتين ما يتداخلون كثير.
+            // رجوع: الصفحة الحالية تصغر لنص الشاشة وتختفي، واللي قبلها ترجع من أكبر شوي.
+            // كل صفحة برسمة لحالها (RepaintBoundary)، عشان الحركة تمشي ناعمة على الجوال
+            final double from;
+            final Animation<double> fade;
+            if (incoming) {
+              from = back ? 1.05 : 0.6;
+              fade = CurvedAnimation(parent: a, curve: back ? const Interval(0.15, 1) : const Interval(0, 0.35));
+            } else {
+              from = back ? 0.75 : 1.05;
+              fade = CurvedAnimation(parent: a, curve: Interval(back ? 0.4 : 0.55, 1));
+            }
             return FadeTransition(
-              opacity: incoming ? a : CurvedAnimation(parent: a, curve: const Interval(0.3, 1)),
-              child: ScaleTransition(scale: Tween(begin: from, end: 1.0).animate(a), alignment: align, child: page),
+              opacity: fade,
+              child: ScaleTransition(
+                scale: Tween(begin: from, end: 1.0).animate(a),
+                alignment: incoming ? align : Alignment.center,
+                child: RepaintBoundary(child: page),
+              ),
             );
           },
           layoutBuilder: (current, previous) => Stack(fit: StackFit.expand, children: [...previous, ?current]),
@@ -310,7 +326,8 @@ class MenuCard extends StatelessWidget {
   final String? subtitle;
   final int? coins; // مبلغ غوازي بالوسط بدل الرمز
   final VoidCallback? onTap;
-  const MenuCard({super.key, required this.width, required this.suit, required this.title, this.icon, this.ring, this.heading, this.subtitle, this.coins, this.onTap});
+  final bool offline; // يحتاج نت والنت مقطوع: ظل أسود عليه وما يدخل (الضغطة تقول ليش)
+  const MenuCard({super.key, required this.width, required this.suit, required this.title, this.icon, this.ring, this.heading, this.subtitle, this.coins, this.onTap, this.offline = false});
 
   @override
   Widget build(BuildContext context) {
@@ -353,6 +370,46 @@ class MenuCard extends StatelessWidget {
         ),
       ]),
     );
+    if (offline) {
+      final shaded = Stack(children: [
+        card,
+        Positioned.fill(
+          child: DecoratedBox(
+            decoration: BoxDecoration(color: Colors.black.withValues(alpha: 0.72), borderRadius: BorderRadius.circular(14)),
+            child: Center(
+              child: Container(
+                padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+                decoration: BoxDecoration(color: const Color(0xFF111111), borderRadius: BorderRadius.circular(14), border: Border.all(color: Colors.white54, width: 1.5)),
+                child: Column(mainAxisSize: MainAxisSize.min, children: [
+                  const Icon(Icons.wifi_off, size: 40, color: Colors.white),
+                  const SizedBox(height: 4),
+                  Text(tr('ما فيه نت'), style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w700, color: Colors.white)),
+                ]),
+              ),
+            ),
+          ),
+        ),
+      ]);
+      return SizedBox(
+        width: width,
+        height: width * cardRatio,
+        child: FittedBox(
+          child: GestureDetector(
+            onTap: () {
+              Sfx.tap();
+              ScaffoldMessenger.of(context)
+                ..hideCurrentSnackBar()
+                ..showSnackBar(SnackBar(
+                  content: Text(tr('اللعب أونلاين يحتاج إنترنت. تقدر تتدرّب بدون نت'), style: const TextStyle(color: Colors.black, fontFamily: appFont, fontSize: 17)),
+                  backgroundColor: Colors.white,
+                  duration: const Duration(seconds: 2),
+                ));
+            },
+            child: shaded,
+          ),
+        ),
+      );
+    }
     return SizedBox(
       width: width,
       height: width * cardRatio,

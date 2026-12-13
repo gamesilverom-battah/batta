@@ -270,6 +270,14 @@ function decidePlay(state, seat) {
       const oppAfter = Array.from({ length: after }, (_, i) => (seat + 1 + i) % state.players).some((s) => E.teamOf(s) !== myTeam);
       const w = E.trickWinner(state.trick, trump);
       const mateCard = state.trick.find((t) => t.seat === w).card;
+      // زميله الشاري افتتح بحكم مو مضمون (مو أكبر حكم باقي، وباقي خصم يلعب بعده) ومعه جوكر:
+      // يرمي أكبر حكم باقي إذا عنده، وإلا الجوكر. (إذا الخصوم كلهم بان إنهم خلص حكمهم، فوق يأجّل الجوكر ويرمي أصغر ورقة)
+      if (oppAfter && !E.isJoker(mateCard) && !isTopLeft(mateCard) && hand.some(E.isJoker)) {
+        const myTop = trumps.length ? highest(trumps, trump) : null;
+        if (myTop && isTopLeft(myTop) && wins(myTop)) return myTop;
+        const joker = [E.GREY, E.BLUE].find((j) => legal.includes(j) && wins(j));
+        if (joker) return joker;
+      }
       if (trumps.length) {
         const up = trumps.filter(wins);
         if (oppAfter && !E.isJoker(mateCard) && !isTopLeft(mateCard) && up.length) return highest(up, trump);

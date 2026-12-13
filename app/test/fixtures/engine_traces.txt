@@ -1210,37 +1210,37 @@ A 4 play D-12 D-12 gs6uab
 A 5 play D-8 D-8 1xlmd7p
 A 0 play D-6 D-6 1caz3iw
 A 1 play D-10 D-10 gq4huz
-A 2 play D-7 D-7 14mjli4
-A 3 play H-6 H-6 12tyj9l
-A 4 play D-9 D-9 znj0i2
-A 5 play H-2 H-2 lxy0d3
-S 0 DC 4gl35e lxy0d3
-A 0 play D-13 D-13 1wnaatd
-A 1 play C-3 C-3 1o2nwwh
-A 2 play D-11 D-11 11vxe2i
-A 3 play C-6 C-6 vhc21x
-A 0 play C-13 C-13 v0kcs3
-A 1 play C-5 C-5 dtfbv0
-A 2 play C-7 C-7 gzbia0
-A 3 play C-14 C-14 msvffw
-A 4 play C-4 C-4 1388u61
-A 5 play C-12 C-12 yyggon
-A 3 play S-11 S-11 o5ie1d
-A 4 play S-14 S-14 c0vet5
-A 5 play S-12 S-12 7ar3tz
-S 0 S 1l7u8n6 7ar3tz
-A 0 play S-5 S-5 1inkn3n
-S 1 DC 1lb2wmz 1inkn3n
-A 1 play S-3 S-3 jveb69
-A 2 play S-4 S-4 ks7atg
-A 4 play S-7 S-7 hvtoqe
-S 5 DC fpeb9b hvtoqe
-A 5 play S-13 S-13 xtbpv
-A 0 play S-6 S-6 lhwoj0
-S 1 - jvzxj1 lhwoj0
-A 1 play S-8 S-8 1lz8qwx
-A 2 play JB JB b733x5
-A 3 play S-9 S-9 j1ljsc
+A 2 play JB JB 1yl8fse
+A 3 play H-6 H-6 1g5h93w
+A 2 play D-11 D-11 4ud18h
+A 3 play C-6 C-6 wa3796
+S 4 DC 17rq40m wa3796
+A 4 play D-9 D-9 1bzrhnh
+A 5 play H-2 H-2 17dpvug
+A 0 play D-13 D-13 1jgwtb6
+A 1 play C-3 C-3 gsm78j
+A 0 play C-2 C-2 1hm14wn
+A 1 play C-5 C-5 rskbww
+A 2 play C-7 C-7 1x2n5wi
+A 3 play C-14 C-14 x7fsb2
+A 4 play C-4 C-4 1mdv90f
+A 5 play C-12 C-12 1nsj0lv
+A 3 play S-11 S-11 1ssmu0l
+A 4 play S-14 S-14 1o7fms5
+A 5 play S-12 S-12 gvpifj
+S 0 S 1l7u8n6 gvpifj
+A 0 play S-5 S-5 10wewsl
+S 1 DC 1lb2wmz 10wewsl
+A 1 play S-3 S-3 1w68aip
+A 2 play S-4 S-4 1exguh8
+A 4 play S-7 S-7 1sbw7g2
+S 5 DC fpeb9b 1sbw7g2
+A 5 play S-13 S-13 12dxg7p
+A 0 play S-6 S-6 1ex1dq0
+S 1 - jvzxj1 1ex1dq0
+A 1 play S-8 S-8 f19jd3
+A 2 play D-7 D-7 pyjzxp
+A 3 play S-9 S-9 686r3m
 N 1uv6cfi
 A 5 bid 6 6 1u53eom
 A 0 bid pass pass 4n23q

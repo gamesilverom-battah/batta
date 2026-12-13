@@ -58,11 +58,13 @@ class _Board {
       // الطاولة بنص الشاشة بالضبط (نفس المسافة فوق وتحت ويمين ويسار)
       final ty = topY + avatar * 0.45;
       final table = Rect.fromLTRB(edge + avatar * 1.25, ty, w - edge - avatar * 1.25, h - ty);
-      // شخصيتي تحت يسار: أوطى ما يمكن (اسمي بس تحتها)، وأبعد يمين ما يمكن قبل ما تلمس إطار الطاولة
-      final myY = h - (avatar + 10) / 2 - 20;
+      // شخصيتي تحت يسار: لاصقة بحافة الشاشة تحت (اسمي يسارها)، وأبعد يمين ما يمكن قبل ما تلمس إطار الطاولة أو الورق
+      final myY = h - (avatar + 10) / 2 - 2;
       var myX = edge;
+      final handLeft = edge + avatar * 1.4;
       // الإطار، والراس اللي يطلع فوقه (غطا الراس)
       bool fits(double x) =>
+          x + (avatar + 10) / 2 + 4 <= handLeft &&
           _clearOfTable(Offset(x, myY), (avatar + 10) / 2 + 6, table) && _clearOfTable(Offset(x, myY - avatar * 0.62), avatar * 0.36 + 6, table);
       while (myX < w / 2 && fits(myX + 1)) {
         myX += 1;
@@ -71,8 +73,8 @@ class _Board {
       // الخصم على الجنبين أوطى شوي (بالـ6 اللي تحت يمين ويسار، وبالـ4 اللي يمين ويسار)
       final seats = players == 4
           ? [me, Offset(w - edge, h * 0.48), Offset(w / 2, topY), Offset(edge, h * 0.48)]
-          : [me, Offset(w - edge, h * 0.62), Offset(w - edge, h * 0.24), Offset(w / 2, topY), Offset(edge, h * 0.24), Offset(edge, h * 0.62)];
-      return _Board._(size, true, handTop, handW, min(64.0, h * 0.16), avatar, edge + avatar * 1.4, w - 225, table, seats, tilts);
+          : [me, Offset(w - edge, h * 0.55), Offset(w - edge, h * 0.24), Offset(w / 2, topY), Offset(edge, h * 0.24), Offset(edge, h * 0.55)];
+      return _Board._(size, true, handTop, handW, min(64.0, h * 0.16), avatar, handLeft, w - 225, table, seats, tilts);
     }
     final s = (w / 380).clamp(0.85, 1.3);
     final avatar = (60 * s).clamp(50.0, 74.0);
@@ -131,6 +133,10 @@ class _TableScreenState extends State<TableScreen> with TickerProviderStateMixin
   static const _collectMs = 2200;
   late final AnimationController _collect = AnimationController(vsync: this, duration: const Duration(milliseconds: _collectMs));
   bool _resultWaiting = false; // نتيجة الجولة تنتظر لين تخلص آخر لمّة
+  // ترتيب أصوات النتيجة: صوت ارتفاع الورقة الفايزة باللمّة الحاسمة، بعده على طول أصوات الشخصيات،
+  // وبعد ما يخلصون مؤثر الفوز أو الخسارة أو الباون
+  Future<void>? _resultVoices; // أصوات الشخصيات للنتيجة (تخلص لما يخلص آخر واحد)
+  int _resultToken = 0;
   late final AnimationController _deal = AnimationController(vsync: this, duration: const Duration(milliseconds: 2300), value: 1);
   // كف الجوكر الكبير: ينزل 170ms ويضرب، وبعدها يرتفع ويختفي
   late final AnimationController _slap = AnimationController(vsync: this, duration: const Duration(milliseconds: 820));
@@ -182,6 +188,13 @@ class _TableScreenState extends State<TableScreen> with TickerProviderStateMixin
       if (!_liftSound && ms > 600) {
         _liftSound = true;
         Sfx.lift();
+        if (_resultWaiting) {
+          final token = ++_resultToken;
+          Future.delayed(const Duration(milliseconds: 100), () {
+            final v = c.view;
+            if (mounted && token == _resultToken && v != null && v['lastRound'] != null) _resultVoices = _sayResult(v);
+          });
+        }
       }
       if (!_collectSound && ms > 940) {
         _collectSound = true;
@@ -389,9 +402,34 @@ class _TableScreenState extends State<TableScreen> with TickerProviderStateMixin
     setState(() {});
   }
 
-  /// نتيجة الجولة: أصوات الشخصيات، وأخضر إذا جابها الشاري، أحمر إذا ما جابها، وذهبي للباون
+  /// نتيجة الجولة: أخضر إذا جابها الشاري، أحمر إذا ما جابها، وذهبي للباون.
+  /// أصوات الشخصيات (لو ما بدت مع ارتفاع الورقة الفايزة)، ومؤثر الفوز/الخسارة بعد ما يخلصون
   void _showResult(Map<String, dynamic> v) {
+    final token = ++_resultToken;
+    final voices = _resultVoices ?? _sayResult(v);
+    _resultVoices = null;
+    final last = v['lastRound'] as Map;
+    final type = last['type'];
+    final effect = switch (type) { 'made' => 'win', 'bawanWin' => 'bawan', 'bawanFail' => 'bawanFail', _ => 'lose' };
+    voices.timeout(const Duration(seconds: 4), onTimeout: () {}).whenComplete(() {
+      if (!mounted || token != _resultToken) return;
+      switch (effect) {
+        case 'win': Sfx.win();
+        case 'bawan': Sfx.bawan();
+        default: Sfx.lose();
+      }
+    });
+    _effectTimer?.cancel();
+    setState(() => _effect = effect);
+    _effectTimer = Timer(Duration(milliseconds: effect == 'bawan' ? 3500 : 2200), () {
+      if (mounted) setState(() => _effect = null);
+    });
+  }
+
+  /// أصوات الشخصيات لنتيجة الجولة. يخلص لما يخلص آخر صوت
+  Future<void> _sayResult(Map<String, dynamic> v) {
     final n = v['players'] as int;
+    final said = <Future<void>>[];
     final last = v['lastRound'] as Map;
     final type = last['type'];
     final breaker = (v['lastTrick'] as Map?)?['winner'];
@@ -399,7 +437,7 @@ class _TableScreenState extends State<TableScreen> with TickerProviderStateMixin
     final matchWinner = v['winner'] as int?; // الفريق اللي فاز بالمباراة (إذا خلصت)
     void team(int t, int event) {
       for (var seat = 0; seat < n; seat++) {
-        if (seat % 2 == t) _say(seat, event);
+        if (seat % 2 == t) said.add(_say(seat, event));
       }
     }
     if (type == 'bawanWin' || type == 'bawanFail' || type == 'blueEarly' || type == 'blueStuck') {
@@ -409,29 +447,20 @@ class _TableScreenState extends State<TableScreen> with TickerProviderStateMixin
       // فوز بالمباراة: كل شخصيات الفريق الفايز صوت 5
       team(matchWinner, VoiceEvent.made);
     } else if (type == 'made') {
-      _say(buyer, VoiceEvent.made);
+      said.add(_say(buyer, VoiceEvent.made));
     } else if (type == 'failed' && breaker is int) {
-      _say(breaker, VoiceEvent.oppFailed);
+      said.add(_say(breaker, VoiceEvent.oppFailed));
     }
-    final effect = switch (type) { 'made' => 'win', 'bawanWin' => 'bawan', 'bawanFail' => 'bawanFail', _ => 'lose' };
-    switch (effect) {
-      case 'win': Sfx.win();
-      case 'bawan': Sfx.bawan();
-      default: Sfx.lose();
-    }
-    _effectTimer?.cancel();
-    setState(() => _effect = effect);
-    _effectTimer = Timer(Duration(milliseconds: effect == 'bawan' ? 3500 : 2200), () {
-      if (mounted) setState(() => _effect = null);
-    });
+    return Future.wait(said).then((_) {});
   }
 
   /// صوت شخصية اللاعب لحدث (إذا لها صوت)، وفمها يتحرك لين يخلص
-  void _say(int seat, int event) {
+  /// صوت الشخصية. يخلص لما يخلص الصوت (أو على طول إذا ما لها هالصوت)
+  Future<void> _say(int seat, int event) {
     final char = c.seatInfo(seat)?['char'] as String?;
-    if (!Sfx.hasVoice(char, event)) return;
+    if (!Sfx.hasVoice(char, event)) return Future.value();
     final clip = '${char}_$event';
-    Sfx.voice(seat, char!, event, pan: _panOf(seat), onStart: () {
+    return Sfx.voice(seat, char!, event, pan: _panOf(seat), onStart: () {
       if (mounted) setState(() => _talking[seat] = clip);
     }).whenComplete(() {
       if (mounted && _talking[seat] == clip) setState(() => _talking.remove(seat));
@@ -588,7 +617,7 @@ class _TableScreenState extends State<TableScreen> with TickerProviderStateMixin
                     _seatAt(b, _rel(seat, n), GestureDetector(
                       // الضغط على أي شخصية: بروفايل اللاعب (مستواه وإنجازاته)
                       onTap: () => showPlayerProfile(context, c, seat),
-                      child: RepaintBoundary(child: _Seat(client: c, view: v, seat: seat, seconds: _seconds, me: seat == c.mySeat, size: b.avatar, nameLeft: _rel(seat, n) == n ~/ 2, voice: _talking[seat], toward: b.toward(_rel(seat, n)), showSeconds: !(b.landscape && seat == c.mySeat))))),
+                      child: RepaintBoundary(child: _Seat(client: c, view: v, seat: seat, seconds: _seconds, me: seat == c.mySeat, size: b.avatar, nameLeft: _rel(seat, n) == n ~/ 2 || (b.landscape && seat == c.mySeat), voice: _talking[seat], toward: b.toward(_rel(seat, n)), showSeconds: !(b.landscape && seat == c.mySeat), centerX: b.seats[_rel(seat, n)].dx, screenW: b.size.width)))),
                   // ورقتي باللمّة الحالية: فوق الشخصيات
                   Positioned.fill(child: RepaintBoundary(child: Stack(clipBehavior: Clip.none, children: _trickLayer(v, b, n, mine: true)))),
                   _dealLayer(v, b, n),
@@ -650,10 +679,14 @@ class _TableScreenState extends State<TableScreen> with TickerProviderStateMixin
 
   Widget _seatAt(_Board b, int rel, Widget child) {
     final p = b.seats[rel];
-    // اللي فوق: الاسم يسار الشخصية، والشخصية بمكانها
-    if (rel == b.seats.length ~/ 2) return Positioned(right: b.size.width - p.dx - (b.avatar + 10) / 2, top: p.dy - (b.avatar + 10) / 2, child: child);
+    // اللي فوق: الاسم يسار الشخصية (وبالعرضي يمينها، لأن يسارها لوحة النقاط)، والشخصية بمكانها
+    if (rel == b.seats.length ~/ 2) {
+      return b.landscape
+          ? Positioned(left: p.dx - (b.avatar + 10) / 2, top: p.dy - (b.avatar + 10) / 2, child: child)
+          : Positioned(right: b.size.width - p.dx - (b.avatar + 10) / 2, top: p.dy - (b.avatar + 10) / 2, child: child);
+    }
     // اللي على حافة الشاشة: الاسم ما يطلع برا الشاشة
-    final w = min(130.0, 2 * min(p.dx, b.size.width - p.dx) + 8.0);
+    final w = min(130.0, 2 * min(p.dx, b.size.width - p.dx) - 6.0);
     return Positioned(left: p.dx - w / 2, top: p.dy - (b.avatar + 10) / 2, width: w, child: child);
   }
 
@@ -1802,10 +1835,11 @@ class _Seat extends StatelessWidget {
   final bool me;
   final double size;
   final bool nameLeft;
+  final double? centerX, screenW; // مكان الشخصية بالعرض وعرض الشاشة: الاسم بالعرضي يتزحزح لداخل الشاشة بدل ما يصغر
   final String? voice; // الصوت الشغّال للشخصية
   final Offset toward; // اتجاه الطاولة (لعلامة طاف والإشارات)
   final bool showSeconds; // الرقم تحت الشخصية (الحلقة تبقى دايماً)
-  const _Seat({required this.client, required this.view, required this.seat, required this.seconds, required this.size, this.me = false, this.nameLeft = false, this.voice, this.toward = Offset.zero, this.showSeconds = true});
+  const _Seat({required this.client, required this.view, required this.seat, required this.seconds, required this.size, this.me = false, this.nameLeft = false, this.voice, this.toward = Offset.zero, this.showSeconds = true, this.centerX, this.screenW});
 
   @override
   Widget build(BuildContext context) {
@@ -1846,8 +1880,9 @@ class _Seat extends StatelessWidget {
       if (isBuyer)
         Positioned(
           // اللي فوق لاصق بحافة الشاشة: النجمة تحت يمين
-          top: nameLeft ? null : -12,
-          bottom: nameLeft ? -6 : null,
+          // (أنا بالعرضي لاصق بحافة الشاشة تحت: النجمة فوق مثل الباقين)
+          top: nameLeft && !me ? null : -12,
+          bottom: nameLeft && !me ? -6 : null,
           right: -10,
           child: const _BuyerStar(),
         ),
@@ -1903,13 +1938,87 @@ class _Seat extends StatelessWidget {
 
     // الاسم بلون فريقه
     // وجنبه شارة المستوى (شكلها يتغير كل 10 مستويات)
-    final nameText = OutlinedText(me ? tr('أنت') : client.seatName(seat), size: 14, color: teamColor);
-    final name = level == null || level <= 0
+    final nameText = OutlinedText(me ? tr('أنت') : client.seatName(seat), size: 13, color: teamColor);
+    // الاسم (لين 13 حرف)
+    final wide = MediaQuery.orientationOf(context) == Orientation.landscape;
+    final nameRow = level == null || level <= 0
         ? nameText
-        // الاسم الطويل على حافة الشاشة يصغر شوي بدل ما ينقص
-        : FittedBox(fit: BoxFit.scaleDown, child: Row(mainAxisSize: MainAxisSize.min, textDirection: TextDirection.rtl, children: [LevelBadge(level: level, size: 24), const SizedBox(width: 2), nameText]));
+        : Row(mainAxisSize: MainAxisSize.min, textDirection: TextDirection.rtl, children: [LevelBadge(level: level, size: 24), const SizedBox(width: 2), nameText]);
+    final Widget name;
+    if (!wide) {
+      // الطولي: ما فيه مساحة، فإذا طال يصغر على قد مكان اللاعب (يضيق عند حافة الشاشة). على يسار الشخصية (اللي فوق): 150
+      name = ConstrainedBox(
+        constraints: BoxConstraints(maxWidth: nameLeft ? 150 : double.infinity),
+        child: FittedBox(fit: BoxFit.scaleDown, child: nameRow),
+      );
+    } else if (nameLeft || centerX == null || screenW == null) {
+      // العرضي: بحجمه الكامل (فيه مساحة)
+      name = nameRow;
+    } else {
+      // العرضي تحت الشخصية: بحجمه الكامل، وإذا اللاعب على حافة الشاشة يتزحزح لداخلها بدل ما ينقص
+      final painter = TextPainter(
+        text: TextSpan(text: me ? tr('أنت') : client.seatName(seat), style: DefaultTextStyle.of(context).style.merge(const TextStyle(fontSize: 13, height: 1.15))),
+        textDirection: TextDirection.rtl,
+        textScaler: MediaQuery.textScalerOf(context),
+        maxLines: 1,
+      )..layout();
+      final width = painter.width + 6 + (level == null || level <= 0 ? 0 : 26);
+      final height = max(painter.height, level == null || level <= 0 ? 0.0 : 24.0);
+      painter.dispose();
+      var shift = 0.0;
+      if (centerX! - width / 2 < 4) shift = 4 - (centerX! - width / 2);
+      if (centerX! + width / 2 > screenW! - 4) shift = (screenW! - 4) - (centerX! + width / 2);
+      // مكانه بعرض مكان اللاعب، والاسم نفسه يطلع برا هالعرض عادي (ما ينقص)
+      name = SizedBox(
+        width: double.infinity,
+        height: height,
+        child: Stack(clipBehavior: Clip.none, children: [
+          Positioned(
+            left: -400,
+            right: -400,
+            top: 0,
+            bottom: 0,
+            child: Center(child: Transform.translate(offset: Offset(shift, 0), child: nameRow)),
+          ),
+        ]),
+      );
+    }
+    if (nameLeft && me) {
+      // أنا بالعرضي: الشخصية بمكانها، واسمي ومستواي (و«مضمون/مجبور» والعداد) على يسارها بدون ما ياخذون مكان
+      return Stack(clipBehavior: Clip.none, children: [
+        avatar,
+        Positioned(
+          top: 0,
+          bottom: 0,
+          right: size + 8,
+          child: Center(
+            child: Directionality(
+              textDirection: TextDirection.ltr,
+              child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.end, children: [
+                name,
+                Wrap(spacing: 6, children: [...buyerTags, ...tags]),
+              ]),
+            ),
+          ),
+        ),
+      ]);
+    }
+    if (nameLeft && wide) {
+      // اللي فوق بالعرضي: الاسم (بحجمه الكامل) يمين الشخصية
+      return Directionality(
+        textDirection: TextDirection.ltr,
+        child: Row(mainAxisSize: MainAxisSize.min, children: [
+          avatar,
+          const SizedBox(width: 4),
+          Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+            name,
+            Wrap(spacing: 6, children: tags),
+          ]),
+        ]),
+      );
+    }
     if (nameLeft) {
-      // اللي فوق: الاسم (وشارة المستوى على يمينه) على يسار الشخصية
+      // اللي فوق: الاسم (وشارة المستوى على يمينه) على يسار الشخصية، و«مضمون/مجبور» تحته
       return Directionality(
         textDirection: TextDirection.ltr,
         child: Row(mainAxisSize: MainAxisSize.min, children: [
@@ -1970,7 +2079,12 @@ class _BidSign extends StatelessWidget {
           border: Border.all(color: Colors.white, width: max(1.5, size * 0.07)),
           boxShadow: const [BoxShadow(color: Colors.black54, blurRadius: 4, offset: Offset(0, 2))],
         ),
-        child: Text(majbur ? '6' : '$bid', textScaler: TextScaler.noScaling, style: TextStyle(fontSize: size * 0.62, height: 1, fontWeight: FontWeight.w700, color: nine ? Colors.black : Colors.white)),
+        // الرقم بنص الدائرة: ارتفاع السطر = حجم الخط وبدون فراغ الخط فوق وتحت (مثل شارة المستوى)
+        child: Text(majbur ? '6' : '$bid',
+            textScaler: TextScaler.noScaling,
+            textDirection: TextDirection.ltr,
+            textHeightBehavior: const TextHeightBehavior(applyHeightToFirstAscent: false, applyHeightToLastDescent: false),
+            style: TextStyle(fontSize: size * 0.62, height: 1, fontWeight: FontWeight.w700, color: nine ? Colors.black : Colors.white)),
       ),
     );
   }
@@ -2015,13 +2129,32 @@ class _BidPanel extends StatelessWidget {
     final left = client.secondsLeft;
     final pass = legal.contains('majbur') ? 'majbur' : 'pass';
     final minBid = view['minBid'] as int? ?? 6; // بدون إشارة: من 5
+    // طول سطر الكلام العادي بالأزرار (عشان أزرار الأرقام بنفس طول زر «طاف»)
+    final painter = TextPainter(
+      text: TextSpan(text: tr('طاف'), style: DefaultTextStyle.of(context).style.merge(const TextStyle(fontSize: 20))),
+      textDirection: TextDirection.rtl,
+      textScaler: MediaQuery.textScalerOf(context),
+    )..layout();
+    final lineHeight = painter.height;
+    painter.dispose();
     Widget button(Object b) {
       final ok = legal.contains(b);
       return _ChromeButton(
         onTap: ok ? () => client.bid(b) : null,
         color: b == 'majbur' ? const Color(0xFFB86400) : null,
         padding: EdgeInsets.symmetric(horizontal: b is int ? 16 : 12, vertical: 9),
-        child: Text(bidName(b, minBid), style: TextStyle(fontSize: 20, color: b == 9 ? const Color(0xFFFFD65A) : Colors.white)),
+        child: b is int
+            // الرقم بنص الزر: الزر بطول سطر الكلام العادي (نفس زر «طاف»)، والرقم بنصه بارتفاع سطر = حجم الخط
+            ? SizedBox(
+                height: lineHeight,
+                child: Center(
+                  child: Text('$b',
+                      textDirection: TextDirection.ltr,
+                      textHeightBehavior: const TextHeightBehavior(applyHeightToFirstAscent: false, applyHeightToLastDescent: false),
+                      style: TextStyle(fontSize: 20, height: 1, color: b == 9 ? const Color(0xFFFFD65A) : Colors.white)),
+                ),
+              )
+            : Text(bidName(b, minBid), style: TextStyle(fontSize: 20, color: b == 9 ? const Color(0xFFFFD65A) : Colors.white)),
       );
     }
 
