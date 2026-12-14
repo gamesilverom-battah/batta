@@ -57,6 +57,10 @@ class GameClient extends ChangeNotifier {
 
   int get mySeat => (room?['you'] as int?) ?? 0;
   bool get isHost => room?['isHost'] == true;
+  /// دور أونلاين (من البحث): بعد المباراة تصويت على دور ثاني بدل زر المضيف
+  bool get onlineRoom => room?['online'] == true;
+  /// التصويت على دور ثاني: {msLeft, yes: [مقاعد], no: [مقاعد]}
+  Map<String, dynamic>? get vote => (room?['vote'] as Map?)?.cast<String, dynamic>();
   bool get started => room?['started'] == true;
   bool get searching => room?['search'] == true;
   DateTime? searchEnds; // متى يخلص البحث وتكمّل البوتات
@@ -139,7 +143,7 @@ class GameClient extends ChangeNotifier {
   /// اسمه أطول من المسموح (من النسخ القديمة): لازم يغيّره، وما ينحسب من المرات المجانية
   bool get nameTooLong => name.characters.length > nameMax;
 
-  /// تغيير الاسم: أول مرة (شاشة الاسم) مجاني، وبعدها مرتين مجاناً، والباقي بـ 1$ (قريباً مع الشراء الحقيقي)
+  /// تغيير الاسم: أول مرة (شاشة الاسم) مجاني، وبعدها مرتين مجاناً، والباقي ينشرى بـ 1$ من Google Play (Wallet.nameCredits)
   static const freeNameChanges = 2;
   int nameChangesUsed = 0;
   int get freeNameChangesLeft => (freeNameChanges - nameChangesUsed).clamp(0, freeNameChanges);
@@ -148,10 +152,13 @@ class GameClient extends ChangeNotifier {
   Future<bool> changeName(String value) async {
     final v = value.trim();
     if (v.isEmpty || v == name || !nameOk(v)) return false;
-    if (freeNameChangesLeft <= 0) return false;
-    nameChangesUsed++;
-    final p = await SharedPreferences.getInstance();
-    await p.setInt('nameChanges', nameChangesUsed);
+    if (freeNameChangesLeft > 0) {
+      nameChangesUsed++;
+      final p = await SharedPreferences.getInstance();
+      await p.setInt('nameChanges', nameChangesUsed);
+    } else if (!await Wallet.instance.useNameCredit()) {
+      return false; // خلصت المجانية وما اشترى تغيير
+    }
     await saveName(v);
     return true;
   }
@@ -231,7 +238,6 @@ class GameClient extends ChangeNotifier {
   String? notice; // رسالة تطلع له (مثلاً دخل لاعب مكانه)
   /// تنبيه بالطاولة: لاعب فصل (والبوت مكانه)، رجع، أو دخل بديل مكانه. يطلع 4 ثواني
   ({String text, DateTime at})? seatNote;
-  Map<String, dynamic>? _lastSearch; // آخر بحث (لو رفض البديل يرجع يدوّر)
   bool _checking = false;
 
   bool get hasSavedGame => _saved != null;
@@ -325,15 +331,8 @@ class GameClient extends ChangeNotifier {
   void declineSub() {
     final o = subOffer;
     subOffer = null;
-    if (o != null) _send({'t': 'subDecline', 'code': o['code'], 'seat': o['seat']});
-    _searchAgain();
+    if (o != null) _send({'t': 'subDecline', 'code': o['code'], 'seat': o['seat']}); // يبقى بغرفة البحث
     notifyListeners();
-  }
-
-  // العرض جاه قبل ما يدخل البحث: يرجع يدوّر عادي
-  void _searchAgain() {
-    final s = _lastSearch;
-    if (room == null && s != null) _send({...s, 'noSub': true});
   }
 
   /// رسالة تطلع فوق كل شي
@@ -381,8 +380,7 @@ class GameClient extends ChangeNotifier {
     matchFromSearch = true;
     Wallet.instance.enterSearch();
     await _savePrefs();
-    final msg = {'t': 'search', ...versionInfo, 'mode': mode, 'score': score, 'signals': signalsOn, 'name': name, 'char': ?char, 'fc': Friends.instance.myCode, 'profile': Progress.instance.publicProfile()};
-    _lastSearch = msg;
+    final msg = {'t': 'search', ...versionInfo, 'mode': mode, 'score': score, 'signals': signalsOn, 'name': name, 'char': ?char, 'fc': Friends.instance.myCode, 'friends': [for (final f in Friends.instance.list) f.code], 'profile': Progress.instance.publicProfile()};
     // صفحة البحث تطلع على طول (ما تنتظر السيرفر). ردّ السيرفر يبدّل هالغرفة المؤقتة بالحقيقية
     room = {
       't': 'room', 'search': true, 'pending': true, 'mode': mode, 'winScore': score, 'signals': signalsOn, 'started': false, 'you': 0,
@@ -585,6 +583,7 @@ class GameClient extends ChangeNotifier {
         final text = switch (m['kind']) {
           'gone' => trf('{0} فصل، والبوت يلعب مكانه', [who]),
           'back' => trf('{0} رجع للدور', [who]),
+          'left' => trf('{0} طلع، والبوت مكانه لين يدخل لاعب', [who]),
           _ => trf('{0} دخل مكان {1}', [who, shown(m['oldFc'], m['old'])]),
         };
         final note = (text: text, at: DateTime.now());
@@ -597,7 +596,10 @@ class GameClient extends ChangeNotifier {
         });
       case 'subGone':
         subOffer = null;
-        _searchAgain();
+      case 'voteOut': // ما وافق على دور ثاني (أو خلص الوقت): يرجع للقائمة
+        final late = m['why'] == 'time';
+        leave();
+        if (late) notice = tr('خلص وقت التصويت على دور ثاني');
       case 'forfeited':
         _close();
     }
@@ -701,6 +703,15 @@ class GameClient extends ChangeNotifier {
   void setSignals(bool on) => _send({'t': 'signals', 'on': on});
   void setRoomStake(int value) => _send({'t': 'stake', 'value': value});
   void rematch() => _send({'t': 'rematch'});
+
+  /// دور ثاني (أونلاين): نعم يكمل، ولا يطلع على طول
+  void voteAgain(bool yes) {
+    _send({'t': 'vote', 'yes': yes});
+    if (!yes) return leave();
+    final v = vote;
+    if (v != null) (v['yes'] as List).add(mySeat);
+    notifyListeners();
+  }
 
   // أوامر اللعب
   void bid(Object value) {

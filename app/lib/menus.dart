@@ -5,6 +5,7 @@ import 'package:url_launcher/url_launcher.dart';
 
 import 'cards.dart';
 import 'i18n.dart';
+import 'billing.dart';
 import 'main.dart' show ChromeBackground, appFont, showErrors;
 import 'account.dart';
 import 'ads.dart';
@@ -246,7 +247,7 @@ class _SettingsSheetState extends State<_SettingsSheet> {
   }
 }
 
-/// تغيير الاسم: مرتين مجاناً (بعد الاسم الأول)، وبعدها 1$ (قريباً مع الشراء الحقيقي)
+/// تغيير الاسم: مرتين مجاناً (بعد الاسم الأول)، وبعدها كل تغيير ينشرى بـ 1$ من Google Play
 void showNameChange(BuildContext context, GameClient c) {
   showDialog(context: context, builder: (_) => _NameChangeDialog(client: c));
 }
@@ -261,21 +262,57 @@ class _NameChangeDialog extends StatefulWidget {
 
 class _NameChangeDialogState extends State<_NameChangeDialog> {
   late final _name = TextEditingController(text: widget.client.name);
+  final _wallet = Wallet.instance, _billing = Billing.instance;
+  bool _paying = false; // اشترى تغيير: أول ما يوصل نغيّر الاسم اللي كتبه
+
+  @override
+  void initState() {
+    super.initState();
+    _wallet.addListener(_paid);
+    _billing.addListener(_update);
+  }
 
   @override
   void dispose() {
+    _wallet.removeListener(_paid);
+    _billing.removeListener(_update);
     _name.dispose();
     super.dispose();
+  }
+
+  void _update() {
+    if (!mounted) return;
+    if (_paying && !_billing.busy.contains(nameChangeProduct) && _wallet.nameCredits == 0) _paying = false; // انلغى
+    setState(() {});
+  }
+
+  void _paid() {
+    if (_paying && _wallet.nameCredits > 0) {
+      _paying = false;
+      _save();
+    }
   }
 
   Future<void> _save() async {
     if (await widget.client.changeName(_name.text) && mounted) Navigator.pop(context);
   }
 
+  /// يشتري تغيير: نتأكد من الاسم أول (عشان ما يدفع على اسم مرفوض)
+  void _buy() {
+    final v = _name.text.trim();
+    if (v.isEmpty || v == widget.client.name || !widget.client.nameOk(v)) return;
+    _paying = true;
+    _billing.buy(nameChangeProduct);
+    setState(() {});
+  }
+
   @override
   Widget build(BuildContext context) {
     final left = widget.client.freeNameChangesLeft;
-    final free = left > 0;
+    final credits = _wallet.nameCredits;
+    final free = left > 0 || credits > 0;
+    final price = _billing.price(nameChangeProduct);
+    final buying = _paying || _billing.busy.contains(nameChangeProduct);
     return Dialog(
       backgroundColor: const Color(0xFF1B1C1F),
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16), side: const BorderSide(color: Colors.white, width: 2)),
@@ -284,13 +321,13 @@ class _NameChangeDialogState extends State<_NameChangeDialog> {
         child: Column(mainAxisSize: MainAxisSize.min, children: [
           Text(tr('تغيير الاسم'), style: TextStyle(fontSize: 20, color: Colors.white, fontWeight: FontWeight.w700)),
           const SizedBox(height: 6),
-          Text(free ? trf('باقي لك {0} تغيير مجاني', [left]) : tr('خلصت التغييرات المجانية، التغيير الجاي بـ 1\$'),
+          Text(left > 0 ? trf('باقي لك {0} تغيير مجاني', [left]) : credits > 0 ? tr('عندك تغيير اسم مدفوع') : tr('خلصت التغييرات المجانية، التغيير الجاي بـ 1\$'),
               textAlign: TextAlign.center, style: TextStyle(fontSize: 14, color: free ? const Color(0xFF6FD68A) : const Color(0xFFFFE08A))),
           const SizedBox(height: 12),
           TextField(
             controller: _name,
-            enabled: free,
-            autofocus: free,
+            enabled: free || price != null,
+            autofocus: free || price != null,
             textAlign: TextAlign.center,
             maxLength: GameClient.nameMax,
             style: const TextStyle(fontSize: 20, color: Colors.white),
@@ -300,11 +337,16 @@ class _NameChangeDialogState extends State<_NameChangeDialog> {
           const SizedBox(height: 12),
           if (free)
             Pressable(child: FilledButton(onPressed: withTap(_save), child: Text(tr('غيّر'), style: TextStyle(fontSize: 17))))
+          else if (price != null)
+            Pressable(child: FilledButton(
+              onPressed: buying ? null : withTap(_buy),
+              child: buying
+                  ? const SizedBox.square(dimension: 20, child: CircularProgressIndicator(strokeWidth: 2.5))
+                  : Text(trf('غيّر بـ {0}', [price]), style: const TextStyle(fontSize: 17)),
+            ))
           else
-            FilledButton(
-              onPressed: null,
-              child: Row(mainAxisSize: MainAxisSize.min, children: [const Text('1\$', style: TextStyle(fontSize: 17)), const SizedBox(width: 6), Text(tr('قريباً'), style: TextStyle(fontSize: 12))]),
-            ),
+            // بالموقع، أو متجر Google Play مو جاهز
+            FilledButton(onPressed: null, child: const Text('1\$', style: TextStyle(fontSize: 17))),
           TextButton(onPressed: withTap(() => Navigator.pop(context)), child: Text(tr('رجوع'), style: TextStyle(color: Color(0xFFAAAAAA)))),
         ]),
       ),

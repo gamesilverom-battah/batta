@@ -1,7 +1,9 @@
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 
 import 'i18n.dart';
 import 'avatars.dart';
+import 'billing.dart';
 import 'cards.dart';
 import 'coins.dart';
 import 'main.dart' show MenuPanel;
@@ -10,7 +12,7 @@ import 'net.dart';
 import 'sounds.dart';
 import 'wallet.dart';
 
-/// المتجر: كل غرض ينشرى بالغوازي أو بالدولار («قريباً» لين ينزل التطبيق على المتاجر)
+/// المتجر: كل غرض ينشرى بالغوازي، أو بالدولار من Google Play (بالتطبيق بس، والسيرفر يتأكد من الشراء)
 class StorePage extends StatefulWidget {
   final VoidCallback onBack;
   final String? focus; // 'char:khalfan': المتجر يفتح عليه ويبرزه
@@ -27,9 +29,25 @@ class _StorePageState extends State<StorePage> {
   final Map<String, GlobalKey> _tileKeys = {};
   bool _flying = false;
 
+  final billing = Billing.instance;
+
+  void _billingMessage() {
+    final m = billing.message;
+    if (m == null || !mounted) return;
+    billing.message = null;
+    _toast(tr(m));
+  }
+
+  @override
+  void dispose() {
+    billing.removeListener(_billingMessage);
+    super.dispose();
+  }
+
   @override
   void initState() {
     super.initState();
+    billing.addListener(_billingMessage);
     if (widget.focus != null) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
         final ctx = _focusKey.currentContext;
@@ -77,24 +95,35 @@ class _StorePageState extends State<StorePage> {
       if (using) return FilledButton(onPressed: null, style: small(KoutColors.madmoon, Colors.white), child: Text(tr('مستخدم ✓')));
       return Pressable(child: FilledButton(onPressed: withTap(() => w.equip(kind, id)), style: small(Colors.white, Colors.black), child: Text(tr('استخدم'))));
     }
-    // مو عندك: خيارين، بالغوازي وبالدولار («قريباً» لين ينزل التطبيق على المتاجر)
+    // مو عندك: خيارين، بالغوازي وبالدولار (سعر Google Play بعملة اللاعب، وبالموقع ما فيه)
     final enough = w.balance >= item!.price;
+    final product = productFor(kind, id);
+    final price = product == null ? null : billing.price(product);
+    final buying = product != null && billing.busy.contains(product);
     return Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
       Pressable(child: FilledButton(
         onPressed: () => _buy(item),
         style: small(enough ? const Color(0xFFFFE08A) : const Color(0xFF9A9DA2), Colors.black),
         child: Row(mainAxisSize: MainAxisSize.min, children: [const GhawaziIcon(size: 18), const SizedBox(width: 5), Text('${item.price}')]),
       )),
-      const SizedBox(height: 5),
-      FilledButton(
-        onPressed: null,
-        style: small(Colors.white, Colors.black),
-        child: FittedBox(child: Row(mainAxisSize: MainAxisSize.min, children: [
-          Text(item.usd, style: const TextStyle(fontSize: 15)),
-          const SizedBox(width: 5),
-          Text(tr('قريباً'), style: TextStyle(fontSize: 11)),
-        ])),
-      ),
+      if (!kIsWeb) ...[
+        const SizedBox(height: 5),
+        if (price != null)
+          Pressable(child: FilledButton(
+            onPressed: buying ? null : withTap(() => billing.buy(product!)),
+            style: small(Colors.white, Colors.black),
+            child: buying
+                ? const SizedBox.square(dimension: 18, child: CircularProgressIndicator(strokeWidth: 2.5, color: Colors.black))
+                : FittedBox(child: Text(price, style: const TextStyle(fontSize: 15))),
+          ))
+        else
+          // المتجر مو جاهز (بدون نت، أو نسخة مو من Google Play)
+          FilledButton(
+            onPressed: null,
+            style: small(Colors.white, Colors.black),
+            child: FittedBox(child: Text(item.usd, style: const TextStyle(fontSize: 15))),
+          ),
+      ],
     ]);
   }
 
@@ -137,7 +166,7 @@ class _StorePageState extends State<StorePage> {
 
   @override
   Widget build(BuildContext context) => ListenableBuilder(
-        listenable: w,
+        listenable: Listenable.merge([w, billing]),
         builder: (context, _) {
           final items = {for (final i in shopItems(characterNames)) '${i.kind}:${i.id}': i};
           List<Widget> tilesOf(String kind, Iterable<(String, String)> all) => [

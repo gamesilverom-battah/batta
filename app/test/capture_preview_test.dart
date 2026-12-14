@@ -44,7 +44,7 @@ Map<String, dynamic> _biddingView() => _view()
   ..['bids'] = [{'seat': 1, 'bid': 'pass'}, {'seat': 2, 'bid': 7}, {'seat': 3, 'bid': 'pass'}, {'seat': 4, 'bid': 'pass'}, {'seat': 5, 'bid': 'pass'}];
 
 /// result: 'made' أو 'failed' يصوّر لحظة نهاية الجولة (الطاولة خضراء/حمراء)
-Future<void> _capture(WidgetTester tester, Size size, String out, {String? result, bool bidding = false, bool signals = false, String? throwCard, ({bool won, int amount})? stake, bool noSignals = false, Map<String, dynamic>? patch, int? revealMs, String? framesDir, String? note}) async {
+Future<void> _capture(WidgetTester tester, Size size, String out, {String? result, bool bidding = false, bool signals = false, String? throwCard, ({bool won, int amount})? stake, bool noSignals = false, Map<String, dynamic>? patch, int? revealMs, String? framesDir, String? note, Map<String, dynamic>? vote}) async {
   tester.view.physicalSize = size * 2;
   tester.view.devicePixelRatio = 2;
   final c = _Client()
@@ -58,6 +58,8 @@ Future<void> _capture(WidgetTester tester, Size size, String out, {String? resul
     }
     ..view = ((bidding ? _biddingView() : _view())..['signals'] = !noSignals..addAll(patch ?? const {}));
   if (note != null) c.seatNote = (text: note, at: DateTime.now());
+  // دور أونلاين: التصويت على دور ثاني بنهاية المباراة
+  if (vote != null) c.room!..['online'] = true..['vote'] = vote;
   // اختيار الحكم: نبدأ والشاري يختار، وبعدها يوصل الحكم ونصوّر بعد revealMs
   if (revealMs != null) c.view = c.view!..['phase'] = 'trump'..['trump'] = null..['trick'] = []..['legalCards'] = [];
   if (signals) {
@@ -165,6 +167,18 @@ void main() {
   testWidgets('portrait preview', (tester) async {
     addTearDown(tester.view.reset);
     await _capture(tester, const Size(390, 844), 'build/preview_portrait.png');
+  });
+
+  testWidgets('online match end: vote for another game', (tester) async {
+    addTearDown(tester.view.reset);
+    await _capture(tester, const Size(390, 844), 'build/preview_vote.png', stake: (won: true, amount: 272), vote: {'msLeft': 14000, 'yes': [3], 'no': []});
+    await _capture(tester, const Size(390, 844), 'build/preview_vote_waiting.png', stake: (won: true, amount: 272), vote: {'msLeft': 9000, 'yes': [0, 3], 'no': []});
+  });
+
+  testWidgets('side buyer marks point at the table (portrait)', (tester) async {
+    addTearDown(tester.view.reset);
+    await _capture(tester, const Size(390, 844), 'build/preview_side_buyer_right.png', patch: {'buyer': 1});
+    await _capture(tester, const Size(390, 844), 'build/preview_side_buyer_left.png', patch: {'buyer': 5});
   });
 
   testWidgets('no signals: bid window has 5, and forced 5', (tester) async {

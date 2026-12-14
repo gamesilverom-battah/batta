@@ -78,7 +78,7 @@ class _Board {
     }
     final s = (w / 380).clamp(0.85, 1.3);
     final avatar = (60 * s).clamp(50.0, 74.0);
-    final edge = avatar / 2 + 14;
+    final edge = avatar / 2 + 6; // اللي على الجنبين أقرب لحافة الشاشة (مع أسمائهم)
     final handW = min(88.0, w / 4.6);
     final handTop = h - (handW * cardRatio + 40);
     final top = 138.0, myY = handTop - 104;
@@ -312,9 +312,12 @@ class _TableScreenState extends State<TableScreen> with TickerProviderStateMixin
 
     // صوت الشخصية مع كل مزايدة: 6/7/8، طاف، 6 مجبور
     final bids = (v['bids'] as List).cast<Map<String, dynamic>>();
+    // (إذا وصلت أكثر من مزايدة مع بعض: ورا بعض)
+    var bidChain = Future<void>.value();
     for (var i = _seenBids; i < bids.length; i++) {
       final e = switch (bids[i]['bid']) { 6 => VoiceEvent.bid6, 7 => VoiceEvent.bid7, 8 => VoiceEvent.bid8, 'pass' => VoiceEvent.pass, 'majbur' => VoiceEvent.majbur, _ => null };
-      if (e != null) _say(bids[i]['seat'] as int, e);
+      final seat = bids[i]['seat'] as int;
+      if (e != null) bidChain = bidChain.then((_) => mounted ? _say(seat, e) : null);
     }
     _seenBids = bids.length;
 
@@ -411,7 +414,7 @@ class _TableScreenState extends State<TableScreen> with TickerProviderStateMixin
     final last = v['lastRound'] as Map;
     final type = last['type'];
     final effect = switch (type) { 'made' => 'win', 'bawanWin' => 'bawan', 'bawanFail' => 'bawanFail', _ => 'lose' };
-    voices.timeout(const Duration(seconds: 4), onTimeout: () {}).whenComplete(() {
+    voices.timeout(const Duration(seconds: 9), onTimeout: () {}).whenComplete(() {
       if (!mounted || token != _resultToken) return;
       switch (effect) {
         case 'win': Sfx.win();
@@ -435,10 +438,13 @@ class _TableScreenState extends State<TableScreen> with TickerProviderStateMixin
     final breaker = (v['lastTrick'] as Map?)?['winner'];
     final buyer = last['buyer'] as int;
     final matchWinner = v['winner'] as int?; // الفريق اللي فاز بالمباراة (إذا خلصت)
+    // الفريق كله يتكلم: ورا بعض (كل واحد يبدأ لما يخلص اللي قبله)، مو مع بعض
     void team(int t, int event) {
+      var chain = Future<void>.value();
       for (var seat = 0; seat < n; seat++) {
-        if (seat % 2 == t) said.add(_say(seat, event));
+        if (seat % 2 == t) chain = chain.then((_) => mounted ? _say(seat, event) : null);
       }
+      said.add(chain);
     }
     if (type == 'bawanWin' || type == 'bawanFail' || type == 'blueEarly' || type == 'blueStuck') {
       // فوز بالباون أو انقلاب الباون أو خسارة بالجوكر الكبير (قبل الصغير، أو بقى وحده وعليه الافتتاح): المباراة تخلص، وكل شخصيات الفريق الفايز صوت 6
@@ -1859,6 +1865,10 @@ class _Seat extends StatelessWidget {
     final level = me ? Progress.instance.level : isBot ? null : (info?['level'] as num?)?.toInt(); // البوت بدون مستوى
     final left = isTurn ? client.secondsLeft : null;
     final total = phase == 'trump' ? _trumpSeconds : _turnSeconds;
+    // الطولي: اللي على الجنبين (يمين ويسار) علامة الشاري والبوت من جهة الطاولة
+    // (اللي يمين: يسار الشخصية، واللي يسار: يمينها)
+    final side = !me && !nameLeft && MediaQuery.orientationOf(context) == Orientation.portrait && toward.dx.abs() > 0.3;
+    final inLeft = side && toward.dx < 0; // الطاولة على يساره
 
     final avatar = SizedBox.square(dimension: size + 10, child: Stack(clipBehavior: Clip.none, alignment: Alignment.center, children: [
       if (left != null)
@@ -1870,7 +1880,8 @@ class _Seat extends StatelessWidget {
       if (isBot)
         Positioned(
           bottom: -2,
-          left: -4,
+          left: side && !inLeft ? null : -4,
+          right: side && !inLeft ? -4 : null,
           child: Container(
             padding: const EdgeInsets.all(2),
             decoration: BoxDecoration(color: const Color(0xFF111111), shape: BoxShape.circle, border: Border.all(color: Colors.white)),
@@ -1883,10 +1894,12 @@ class _Seat extends StatelessWidget {
           // (أنا بالعرضي لاصق بحافة الشاشة تحت: النجمة فوق مثل الباقين)
           top: nameLeft && !me ? null : -12,
           bottom: nameLeft && !me ? -6 : null,
-          right: -10,
+          right: inLeft ? null : -10,
+          left: inLeft ? -10 : null,
           child: const _BuyerStar(),
         ),
-      if (offline) const Positioned(top: -4, left: -4, child: Icon(Icons.wifi_off, size: 14, color: KoutColors.lose)),
+      // عدم الاتصال: عكس جهة نجمة الشاري
+      if (offline) Positioned(top: -4, left: inLeft ? null : -4, right: inLeft ? -4 : null, child: const Icon(Icons.wifi_off, size: 14, color: KoutColors.lose)),
       // طاف: علامة كف رمادية جنب الشخصية من جهة الطاولة
       if (passed) Transform.translate(offset: toward * (size * 0.5 + 14), child: _PassSign(size: size * 0.46)),
       // المزايدة: رقمها بدائرة بنفس مكان وطريقة كف «طاف»
@@ -2313,7 +2326,10 @@ class _RoundResult extends StatelessWidget {
           ),
         ],
         const SizedBox(height: 14),
-        if (client.isHost)
+        // الأونلاين: الكل يصوّت على دور ثاني. الغرفة المخصصة: المضيف يبدأ
+        if (client.onlineRoom)
+          _VoteAgain(client: client)
+        else if (client.isHost)
           Pressable(child: FilledButton(onPressed: withTap(client.rematch), child: Text(tr('مباراة جديدة'), style: TextStyle(fontSize: 17))))
         else
           Text(tr('بانتظار المضيف...'), style: TextStyle(color: Color(0xFFAAAAAA))),
@@ -2328,6 +2344,76 @@ class _RoundResult extends StatelessWidget {
       if (pts != null) Text(trf('+{0} للفريق {1}', [pts, KoutColors.teamName(team)]), style: TextStyle(fontSize: 20, color: KoutColors.team(team))),
       const SizedBox(height: 8),
       Text(tr('الجولة الجاية تبدأ بعد شوي...'), style: TextStyle(color: Color(0xFFAAAAAA), fontSize: 13)),
+    ]);
+  }
+}
+
+/// دور ثاني بعد مباراة أونلاين: نعم أو لا، مع العداد وكم واحد وافق.
+/// اللي يرفض (أو يخلص الوقت) يطلع، ومكانه بوت ينعرض على اللي يدوّرون
+class _VoteAgain extends StatefulWidget {
+  final GameClient client;
+  const _VoteAgain({required this.client});
+
+  @override
+  State<_VoteAgain> createState() => _VoteAgainState();
+}
+
+class _VoteAgainState extends State<_VoteAgain> {
+  Timer? _tick;
+  DateTime? _ends;
+  int? _lastMs;
+
+  @override
+  void initState() {
+    super.initState();
+    _tick = Timer.periodic(const Duration(milliseconds: 250), (_) {
+      if (mounted) setState(() {});
+    });
+  }
+
+  @override
+  void dispose() {
+    _tick?.cancel();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final c = widget.client;
+    final v = c.vote;
+    if (v == null) return Text(tr('الدور الجديد يبدأ...'), style: const TextStyle(color: Color(0xFFAAAAAA)));
+    final ms = (v['msLeft'] as num?)?.toInt() ?? 0;
+    if (ms != _lastMs) {
+      _lastMs = ms;
+      _ends = DateTime.now().add(Duration(milliseconds: ms));
+    }
+    final left = (_ends!.difference(DateTime.now()).inMilliseconds / 1000).ceil().clamp(0, 99);
+    final yes = (v['yes'] as List).cast<int>();
+    final humans = [for (var i = 0; i < ((c.room?['seats'] as List?)?.length ?? 0); i++) if (c.seatInfo(i)?['bot'] != true && c.seatInfo(i)?['connected'] == true) i];
+    final mine = yes.contains(c.mySeat);
+    final count = Text(trf('وافق {0} من {1}', [yes.where(humans.contains).length, humans.length]), style: const TextStyle(fontSize: 13, color: Color(0xFFCCCCCC)));
+    return Column(mainAxisSize: MainAxisSize.min, children: [
+      Text(tr('تلعبون دور ثاني؟'), style: const TextStyle(fontSize: 19)),
+      const SizedBox(height: 2),
+      Text(trf('{0} ثانية', [left]), style: TextStyle(fontSize: 13, color: left <= 5 ? const Color(0xFFFF5A5A) : const Color(0xFFAAAAAA))),
+      const SizedBox(height: 8),
+      if (mine) ...[
+        Text(tr('بانتظار الباقين...'), style: const TextStyle(color: Color(0xFFAAAAAA))),
+        const SizedBox(height: 4),
+        count,
+      ] else ...[
+        Row(mainAxisSize: MainAxisSize.min, children: [
+          Pressable(child: FilledButton(onPressed: withTap(() => c.voteAgain(true)), child: Text(tr('نلعب'), style: const TextStyle(fontSize: 17)))),
+          const SizedBox(width: 10),
+          Pressable(child: OutlinedButton(
+            onPressed: withTap(() => c.voteAgain(false)),
+            style: OutlinedButton.styleFrom(foregroundColor: Colors.white, side: const BorderSide(color: Colors.white)),
+            child: Text(tr('لا، أطلع'), style: const TextStyle(fontSize: 17)),
+          )),
+        ]),
+        const SizedBox(height: 6),
+        count,
+      ],
     ]);
   }
 }

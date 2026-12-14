@@ -12,6 +12,7 @@ const { badName } = require('./names');
 const { createAccounts } = require('./accounts');
 const { createVersions } = require('./versions');
 const { createVerifier, createApple } = require('./idtoken');
+const { createPlay } = require('./play');
 
 const PORT = Number(process.env.PORT ?? 8080);
 const BOT_DELAY_MS = Number(process.env.BOT_DELAY_MS ?? 900);
@@ -25,6 +26,9 @@ const TRUMP_MS = Number(process.env.TRUMP_MS ?? 10000); // وقت اختيار �
 const SEARCH_MS = Number(process.env.SEARCH_MS ?? 90000); // أقصى وقت بحث عن لاعبين، وبعدها البوتات تكمّل
 const SUB_AFTER_MS = Number(process.env.SUB_AFTER_MS ?? 120000); // لاعب أونلاين فصل: بعد دقيقتين ندوّر بديل (والبوت يلعب مكانه من أول ما يفصل)
 const CANCEL_MS = Number(process.env.CANCEL_MS ?? 120000); // كل اللاعبين فصلوا: بعد دقيقتين ينلغي الدور (خسارة للكل)
+const VOTE_MS = Number(process.env.VOTE_MS ?? 20000); // بعد مباراة أونلاين: وقت التصويت على دور ثاني
+const REFILL_MS = Number(process.env.REFILL_MS ?? 20000); // بعد التصويت: إذا فيه مكان فاضي ندوّر لاعبين قبل ما يبدأ الدور الجديد
+const SUB_DELAY_MS = Number(process.env.SUB_DELAY_MS ?? 3000); // اللي يبدأ يدوّر: ننتظر شوي قبل ما نعرض عليه مقعد بدور شغّال (عشان لو صديقه يدوّر معاه يدخلون سوا)
 const PING_MS = Number(process.env.PING_MS ?? 10000); // فحص الاتصال: اللي ما يرد لين الفحص الجاي ينحسب فاصل (10 لين 20 ثانية)
 const NAME_MAX = 13; // أطول اسم (حروف وأرقام ومسافات ورموز)
 
@@ -39,6 +43,8 @@ const CHARACTERS = [
   { id: 'sulaiman', name: 'سليمان' },
   { id: 'medhat', name: 'مدحت' },
   { id: 'bakheet', name: 'بخيت' },
+  { id: 'hameed', name: 'حميد' },
+  { id: 'suroor', name: 'سرور' },
 ];
 // شخصيات بدون أصوات: مخفية لين نسجّل لها (ترجع لـ CHARACTERS). المشتريات القديمة فيها تبقى محفوظة بالحساب
 const VOICELESS = [
@@ -108,7 +114,25 @@ function unbind(ws) {
   if (a && online.get(a.id)?.ws === ws) online.delete(a.id);
   ws.ctx.account = null;
 }
-const accountInfo = (a, extra) => ({ t: 'account', ok: true, rev: a.rev, save: a.save, deleteAt: a.deleteAt, providers: Object.keys(a.providers), ...extra });
+const accountInfo = (a, extra) => ({ t: 'account', ok: true, rev: a.rev, save: a.save, deleteAt: a.deleteAt, providers: Object.keys(a.providers), paid: a.paid ?? [], ...extra });
+
+// الشراء بالدولار (Google Play): السيرفر يتأكد من Google، وإذا اللاعب داخل بحساب ينحفظ الغرض بحسابه
+const play = createPlay({ file: path.join(DATA_DIR, 'purchases.json') });
+async function purchase(ws, msg) {
+  const ctx = ws.ctx;
+  ctx.purchases = (ctx.purchases || 0) + 1;
+  const reply = (r) => send(ws, { t: 'purchased', product: String(msg.product).slice(0, 40), token: msg.token, ...r });
+  if (ctx.purchases > 30) return reply({ ok: false, error: 'busy' });
+  let r;
+  try {
+    r = await play.verify(msg.product, msg.token, ctx.account?.id ?? null);
+  } catch (e) {
+    console.error('purchase check failed', e.message);
+    return reply({ ok: false, error: 'retry' });
+  }
+  if (r.ok && ctx.account && r.grant !== 'name') accounts.grant(ctx.account, r.grant);
+  return reply(r);
+}
 
 async function login(ws, msg) {
   const ctx = ws.ctx;
@@ -258,6 +282,9 @@ function lobbyInfo(room) {
     searchMsLeft: room.search ? Math.max(0, room.searchEnds - Date.now()) : null,
     practice: room.practice,
     signals: room.signals,
+    online: !!room.online, // دور أونلاين (من البحث)
+    // التصويت على دور ثاني (بعد مباراة أونلاين): المقاعد اللي وافقت واللي رفضت
+    vote: room.vote ? { msLeft: Math.max(0, room.vote.ends - Date.now()), yes: [...room.vote.yes], no: [...room.vote.no] } : null,
     stake: room.stake ?? null, // الغرفة المخصصة: مبلغ الدخول (والفايز ياخذه وفوقه 70%)
     stakes: room.stake ? CUSTOM_STAKES[room.winScore] : null,
     // fc: كود الصداقة للاعب (عشان يقدر الباقين يضيفونه)
@@ -310,6 +337,7 @@ function schedule(room) {
     room.timer = setTimeout(() => { E.nextRound(g); schedule(room); broadcast(room); }, NEXT_ROUND_MS);
     return;
   }
+  if (g.phase === 'matchEnd' && room.online && !room.vote && rooms.get(room.code) === room) return startVote(room);
   const seat = actor(g);
   if (seat === null) return;
   const justFinishedTrick = g.phase === 'playing' && g.trick.length === 0 && g.lastTrick && g.trickNo > 0;
@@ -356,6 +384,7 @@ function startSearched(room) {
   room.seats.forEach((s, i) => { if (!s) room.seats[i] = newSeat(room, { bot: true }); });
   room.host = room.seats.find((s) => !s.bot)?.token ?? null;
   room.game = E.createMatch({ players: room.mode, winScore: room.winScore, signals: room.signals });
+  openBots(room);
   schedule(room);
   broadcast(room);
 }
@@ -418,36 +447,167 @@ function openSeat(room, s) {
   offerSub(room, s);
 }
 
-/// نعرض المقعد على أول واحد يدوّر بنفس الاختيارات (وما رفضه قبل)
+/// البوتات بدور أونلاين: مقاعدهم مفتوحة دايماً لأي واحد يدوّر بنفس الاختيارات (الهدف دور بدون بوتات)
+function openBots(room) {
+  if (!room.online || !running(room)) return;
+  for (const s of room.seats) {
+    if (!s?.bot) continue;
+    s.open = true;
+    s.declined ??= new Set();
+  }
+  for (const s of room.seats) if (s?.bot) offerSub(room, s);
+}
+
+const pending = (ws) => !!(ws && ws.readyState === ws.OPEN);
+/// معروض عليه مقعد وينتظر رده؟
+const hasOffer = (ws) => !!ws.ctx?.offer && pending(ws.ctx.offer.s.offeredTo) && ws.ctx.offer.s.offeredTo === ws;
+
+/// صديق له بنفس غرفة البحث (أي واحد منهم ضايف الثاني): يدخلون دور جديد سوا بدل ما ينعرض عليه مقعد
+function friendWaiting(q, ws) {
+  const me = ws.ctx;
+  return !!q && q.seats.some((x) => x && !x.bot && x.ws && x.ws !== ws && (me.friends?.has(x.ws.ctx?.fc) || x.ws.ctx?.friends?.has(me.fc)));
+}
+
+/// اللي يدوّر وينفع ينعرض عليه مقعد
+const canOffer = (q, ws, s) => !s.declined.has(ws) && !hasOffer(ws) && !friendWaiting(q, ws) && !ws.ctx.noSub;
+
+/// نعرض المقعد على أول واحد يدوّر بنفس الاختيارات (وما رفضه قبل، وما معاه صديق يدوّر)
 function offerSub(room, s) {
   if (!s.open || !running(room)) return;
-  if (s.offeredTo && s.offeredTo.readyState === s.offeredTo.OPEN) return; // ينتظر رده
+  if (pending(s.offeredTo)) return; // ينتظر رده
   s.offeredTo = null;
   const q = searching.get(room.online);
-  const who = q && q.seats.find((x) => x && !x.bot && x.ws && !s.declined.has(x.ws));
+  const who = q && q.seats.find((x) => x && !x.bot && x.ws && x.ready && canOffer(q, x.ws, s));
   if (who) sendSubOffer(room, s, who.ws);
 }
 
 function sendSubOffer(room, s, ws) {
   s.offeredTo = ws;
+  ws.ctx.offer = { room, s };
   const i = room.seats.indexOf(s);
   send(ws, { t: 'subOffer', code: room.code, seat: i, mode: room.mode, winScore: room.winScore, scores: room.game.scores, team: i % 2 });
 }
 
-/// مقعد مفتوح بدور أونلاين بنفس الاختيارات (للي يبدأ يدوّر)
+/// مقعد مفتوح بدور أونلاين بنفس الاختيارات (للي يدوّر): مقعد لاعب طلع أول، وبعدين مقاعد البوتات
 function openSeatFor(key, ws) {
+  const q = searching.get(key);
+  let bot = null;
   for (const room of rooms.values()) {
-    if (room.online !== key || !running(room)) continue;
-    const s = room.seats.find((x) => x && x.open && !x.ws && !x.declined.has(ws) && !(x.offeredTo && x.offeredTo.readyState === x.offeredTo.OPEN));
-    if (s) return { room, s };
+    if (room.online !== key || !running(room) || room.paused) continue; // كلهم فصلوا: ما نعرضه
+    for (const x of room.seats) {
+      if (!x || !x.open || x.ws || pending(x.offeredTo) || !canOffer(q, ws, x)) continue;
+      if (!x.bot) return { room, s: x };
+      bot ??= { room, s: x };
+    }
   }
-  return null;
+  return bot;
+}
+
+/// اللي يدوّر صار جاهز ينعرض عليه مقعد (بعد ما ننتظر صديقه شوي)
+function offerOpenSeat(ws, key) {
+  const room = ws.ctx.room;
+  if (!room || room.search !== key || ws.readyState !== ws.OPEN) return;
+  const seat = room.seats.find((x) => x && x.ws === ws);
+  if (!seat) return;
+  seat.ready = true;
+  const open = openSeatFor(key, ws);
+  if (open) sendSubOffer(open.room, open.s, ws);
+}
+
+// ---------- دور ثاني بعد المباراة (أونلاين) ----------
+/// المباراة خلصت: كل اللاعبين يصوّتون. اللي يوافق يكمل، واللي يرفض (أو ما يرد) يطلع ومكانه بوت ينعرض على اللي يدوّرون
+function startVote(room) {
+  room.vote = { ends: Date.now() + VOTE_MS, yes: new Set(), no: new Set() };
+  clearTimeout(room.voteTimer);
+  room.voteTimer = setTimeout(() => endVote(room), VOTE_MS);
+}
+
+function vote(room, seat, yes) {
+  const v = room.vote;
+  if (!v || v.yes.has(seat) || v.no.has(seat)) return;
+  (yes ? v.yes : v.no).add(seat);
+  if (!yes) leaveAfterVote(room, seat, 'no');
+  // كل المتصلين صوّتوا: ما ننتظر الوقت
+  voteCheck(room);
+}
+
+/// كل المتصلين وافقوا: ما ننتظر الوقت
+function voteCheck(room) {
+  const v = room.vote;
+  if (!v) return;
+  const humans = room.seats.map((s, i) => (s && !s.bot && s.ws ? i : -1)).filter((i) => i >= 0);
+  if (humans.every((i) => v.yes.has(i))) endVote(room);
+}
+
+/// طلع بعد التصويت: مكانه بوت (ما يقدر يرجع)
+function leaveAfterVote(room, i, why) {
+  const s = room.seats[i];
+  if (!s || s.bot) return;
+  if (s.ws) {
+    send(s.ws, { t: 'voteOut', why });
+    if (s.ws.ctx.room === room) { s.ws.ctx.room = null; s.ws.ctx.token = null; }
+  }
+  emitAll(room, { t: 'seatEvent', kind: 'left', seat: i, name: s.name });
+  room.seats[i] = newSeat(room, { bot: true });
+}
+
+function endVote(room) {
+  const v = room.vote;
+  if (!v || rooms.get(room.code) !== room) return;
+  clearTimeout(room.voteTimer);
+  room.vote = null;
+  room.seats.forEach((s, i) => { if (s && !s.bot && !(v.yes.has(i) && s.ws)) leaveAfterVote(room, i, 'time'); });
+  if (!room.seats.some((s) => s && !s.bot)) return cancelRoom(room); // محد وافق
+  room.host = room.seats.find((s) => !s.bot).token;
+  // كلهم لاعبين: الدور الجديد يبدأ على طول
+  if (!room.seats.some((s) => s.bot)) {
+    room.game = E.createMatch({ players: room.mode, winScore: room.winScore, signals: room.signals });
+    schedule(room);
+    return broadcast(room);
+  }
+  refill(room);
+}
+
+/// فيه مكان فاضي (بوت): الغرفة ترجع تدوّر لاعبين (20 ثانية)، وبعدها البوتات تكمّل الناقص ويبدأ الدور
+function refill(room) {
+  const key = room.online;
+  clearTimeout(room.timer);
+  room.deadline = null;
+  room.game = null;
+  room.seats = room.seats.map((s) => (s && !s.bot ? s : null));
+  // اللي يدوّرون من قبل بنفس الاختيارات ينتقلون لهالغرفة (الأقدم أول)
+  const q = searching.get(key);
+  if (q && q !== room) {
+    for (const [j, x] of q.seats.entries()) {
+      const free = room.seats.indexOf(null);
+      if (free < 0) break;
+      if (!x || x.bot || !x.ws) continue;
+      q.seats[j] = null;
+      room.seats[free] = x;
+      x.ws.ctx.room = room;
+      send(x.ws, { t: 'joined', code: room.code, token: x.token });
+    }
+    if (!q.seats.some(Boolean)) { clearTimeout(q.searchTimer); rooms.delete(q.code); searching.delete(key); } else broadcast(q);
+  }
+  if (room.seats.every(Boolean)) {
+    room.game = E.createMatch({ players: room.mode, winScore: room.winScore, signals: room.signals });
+    schedule(room);
+    return broadcast(room);
+  }
+  // غرفة البحث لهالاختيارات صارت هذي (اللي يدوّرون بعدين يدخلونها)
+  searching.set(key, room);
+  room.search = key;
+  room.searchEnds = Date.now() + REFILL_MS;
+  clearTimeout(room.searchTimer);
+  room.searchTimer = setTimeout(() => startSearched(room), REFILL_MS);
+  broadcast(room);
 }
 
 /// الدور انلغى (كلهم فصلوا ومحد رجع): الغرفة تنشال، واللي يرجع ينحسب له خسارة
 function cancelRoom(room) {
   clearTimeout(room.timer);
   clearTimeout(room.cancelTimer);
+  clearTimeout(room.voteTimer);
   room.seats.forEach((s) => s && clearTimeout(s.subTimer));
   rooms.delete(room.code);
 }
@@ -506,6 +666,7 @@ function handle(ws, msg) {
     board.update(ctx.fc, { name: ctx.name, char: ctx.char, xpDay: ctx.profile.xpDay, xpWeek: ctx.profile.xpWeek });
   }
   if (['loginStart', 'login', 'resume', 'accountSave', 'logout', 'deleteAccount', 'cancelDelete'].includes(msg.t)) return accountMessage(ws, msg);
+  if (msg.t === 'purchase') return purchase(ws, msg);
   switch (msg.t) {
     case 'counts': // كم لاعب أونلاين بكل خيارات (يلعبون + يدوّرون، بدون البوتات)
       return send(ws, { t: 'counts', counts: onlineCounts() });
@@ -578,11 +739,9 @@ function handle(ws, msg) {
       // اللي اختاروا «بدون إشارة» يلعبون مع بعض بس
       const signals = msg.signals !== false;
       const key = `${mode}-${score}-${signals ? 'sig' : 'nosig'}`;
-      // فيه دور شغّال بنفس الاختيارات ناقصه لاعب: نسأله أول (وإذا رفض يرجع يدوّر عادي)
-      if (!msg.noSub) {
-        const open = openSeatFor(key, ws);
-        if (open) return sendSubOffer(open.room, open.s, ws);
-      }
+      ctx.noSub = !!msg.noSub;
+      // أصدقاؤه (أكواد): لو واحد منهم يدوّر معاه يدخلون دور جديد سوا
+      ctx.friends = new Set((Array.isArray(msg.friends) ? msg.friends : []).slice(0, 300).map(cleanCode).filter(Boolean));
       let room = searching.get(key);
       if (!room) {
         room = createRoom(mode, score, signals);
@@ -596,6 +755,8 @@ function handle(ws, msg) {
       ctx.room = room; ctx.token = seat.token;
       send(ws, { t: 'joined', code: room.code, token: seat.token });
       if (room.seats.every(Boolean)) return startSearched(room);
+      // فيه دور شغّال بنفس الاختيارات فيه بوت أو ناقصه لاعب: نعرضه عليه بعد شوي (وإذا رفض يكمل بحثه)
+      setTimeout(() => offerOpenSeat(ws, key), SUB_DELAY_MS);
       return broadcast(room);
     }
     case 'practice': { // تدريب: اللاعب مع البوتات، 6 أو 4 لاعبين
@@ -641,8 +802,11 @@ function handle(ws, msg) {
       const s = room && room.seats[Number(msg.seat)];
       if (s && s.offeredTo === ws) {
         s.offeredTo = null;
+        ctx.offer = null;
         s.declined.add(ws);
         offerSub(room, s);
+        // يكمل بحثه: ينعرض عليه مقعد ثاني إذا فيه
+        if (ctx.room?.search) offerOpenSeat(ws, ctx.room.search);
       }
       return;
     }
@@ -657,7 +821,8 @@ function handle(ws, msg) {
         if (j >= 0) leaveSearch(ctx.room, j);
       }
       clearTimeout(s.subTimer);
-      const want = CHARACTERS.find((c) => c.id === msg.char) || CHARACTERS.find((c) => c.id === s.char) || freeCharacter(room);
+      ctx.offer = null;
+      const want = CHARACTERS.find((c) => c.id === msg.char) || (!s.bot && CHARACTERS.find((c) => c.id === s.char)) || freeCharacter(room);
       const seat = { name: cleanName(msg.name), token: crypto.randomUUID(), bot: false, ws, char: null };
       room.seats[i] = seat;
       takeChar(room, seat, want.id);
@@ -741,7 +906,12 @@ function handle(ws, msg) {
         if (sig.suits.length) emitAll(room, { t: 'signal', ...sig });
         return broadcast(room); // عشان تتحدث لوحة الإشارة عند صاحبها
       }
+      case 'vote': // دور ثاني بعد مباراة أونلاين: نعم أو لا
+        if (!room.vote) throw illegal('ما فيه تصويت');
+        vote(room, seat, msg.yes === true);
+        break;
       case 'rematch':
+        if (room.online) throw illegal('الأونلاين بالتصويت');
         if (!isHost || room.game?.phase !== 'matchEnd') throw illegal('للمضيف بعد نهاية المباراة');
         room.game = E.createMatch({ players: room.mode, winScore: room.winScore, signals: room.signals });
         break;
@@ -879,7 +1049,10 @@ wss.on('connection', (ws) => {
     if (i < 0 || room.seats[i].ws !== ws) return;
     if (room.search) return leaveSearch(room, i); // طلع من البحث: إذا ما بقى أحد تنشال الغرفة
     if (running(room) && !room.practice) seatGone(room, i); // يبقى مقعده محجوز لين يرجع، والبوت يلعب مكانه
-    else if (room.game) room.seats[i].ws = null;
+    else if (room.game) {
+      room.seats[i].ws = null;
+      if (room.vote) return voteCheck(room) ?? broadcast(room);
+    }
     else if (ws.ctx.token !== room.host) room.seats[i] = null;
     else room.seats[i].ws = null;
     broadcast(room);

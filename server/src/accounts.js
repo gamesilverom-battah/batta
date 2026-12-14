@@ -182,12 +182,25 @@ function createAccounts({ file, now = () => Date.now(), cleanName = (n) => n, ch
     if (!s) return { error: 'bad' };
     const t = now(), min = Math.max(0, t - a.budget.at) / 60e3;
     a.budget = { worth: Math.min(WORTH_CAP, a.budget.worth + min * WORTH_PER_MIN), matches: Math.min(MATCH_CAP, a.budget.matches + min * MATCH_PER_MIN), at: t };
-    const adjusted = limit(s, a.save, a.budget);
+    // المشتريات بالدولار: ما تنحسب من حدود الغوازي، ودايماً تبقى له
+    const paid = new Set(a.paid ?? []);
+    const strip = (x) => x && { ...x, owned: x.owned.filter((o) => !paid.has(o)) };
+    const mine = strip(s);
+    const adjusted = limit(mine, strip(a.save), a.budget);
+    Object.assign(s, mine, { owned: [...new Set([...mine.owned, ...paid])] });
     a.save = s;
     a.rev += 1;
     a.savedAt = t;
     save();
     return { rev: a.rev, save: s, adjusted };
+  }
+
+  /// غرض انشرى بالدولار (بعد ما تأكدنا من Google)
+  function grant(a, item) {
+    if (!Object.hasOwn(PRICES, item)) return;
+    a.paid = [...new Set([...(a.paid ?? []), item])];
+    if (a.save && !a.save.owned.includes(item)) a.save.owned.push(item);
+    flushNow();
   }
 
   /// طلب حذف: يتوقف الحساب 14 يوم ويقدر يتراجع
@@ -230,7 +243,7 @@ function createAccounts({ file, now = () => Date.now(), cleanName = (n) => n, ch
   }
 
   load();
-  return { login, openSession, resume, closeSession, put, requestDelete, cancelDelete, purge, backup, flush, save, get size() { return Object.keys(accounts).length; }, get all() { return accounts; } };
+  return { login, openSession, resume, closeSession, put, grant, requestDelete, cancelDelete, purge, backup, flush, save, get size() { return Object.keys(accounts).length; }, get all() { return accounts; } };
 }
 
 module.exports = { createAccounts, cleanSave, limit, worth, PRICES, DELETE_AFTER };

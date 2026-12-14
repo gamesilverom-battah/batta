@@ -6,6 +6,7 @@ import 'package:flutter/services.dart';
 
 import 'account.dart';
 import 'ads.dart';
+import 'billing.dart';
 import 'age.dart';
 import 'i18n.dart';
 import 'avatars.dart';
@@ -53,7 +54,7 @@ void main() async {
 const appFont = 'ElMessiri';
 
 /// رقم النسخة يطلع تحت الشاشة الرئيسية (نفس version في pubspec.yaml)
-const appVersion = '1.0.29';
+const appVersion = '1.0.30';
 
 class KoutApp extends StatefulWidget {
   final GameClient client;
@@ -367,6 +368,7 @@ class _HomeScreenState extends State<HomeScreen> {
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted) widget.client.checkRejoin();
       if (widget.client.name.trim().isNotEmpty) Ads.instance.start(); // رسالة الموافقة (إذا لازم) تطلع بالقائمة، مو وقت اللعب
+      Billing.instance.start(); // أسعار المتجر، ومشتريات قديمة ترجع
     });
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (Sfx.muted || !mounted) return;

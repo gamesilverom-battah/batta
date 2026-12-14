@@ -1,7 +1,6 @@
 // صور المتجر (Google Play): flutter test test/capture_store_test_assets.dart -> build/store/
 //   icon_512.png (الأيقونة)، feature_1024x500.png (صورة الغلاف)، screen_1..6.png (لقطات 1080×1920 بعنوان فوق)، screen_7..9_wide.png (بالعرض 1920×1080)
 import 'dart:io';
-import 'dart:typed_data';
 import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';

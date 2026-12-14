@@ -132,6 +132,8 @@ class Sfx {
     'khusaib': {1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13},
     'bodhirs': {1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13}, // بو شنب
     'bakheet': {1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14},
+    'hameed': {1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14},
+    'suroor': {1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14},
   };
 
   static bool hasVoice(String? char, int event) => voices[char]?.contains(event) ?? false;

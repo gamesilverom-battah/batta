@@ -9,6 +9,7 @@ process.env.DEAL_PAUSE_MS = '0';
 process.env.TRICK_PAUSE_MS = '0';
 process.env.SEARCH_MS = '600';
 process.env.SUB_AFTER_MS = '300';
+process.env.SUB_DELAY_MS = '50';
 process.env.CANCEL_MS = '400';
 process.env.PING_MS = '150';
 process.env.TRUMP_MS = '200';
@@ -115,14 +116,22 @@ test('after two minutes a waiting searcher is offered the seat, and declining se
   const c = await player();
   c.say({ t: 'search', mode: 4, score: 54, name: 'ج' });
   await until(() => c.last('room')?.search);
-  const offer = await until(() => c.last('subOffer'));
-  assert.strictEqual(offer.seat, seatA);
+  // مقاعد البوتات تنعرض عليه بعد، فيرفضها لين يجيه مقعد اللي طلع
+  let seen = 0, offer;
+  for (;;) {
+    offer = await until(() => c.msgs.filter((m) => m.t === 'subOffer')[seen]);
+    seen++;
+    if (offer.seat === seatA) break;
+    assert.ok(room.seats[offer.seat].bot);
+    c.say({ t: 'subDecline', code: offer.code, seat: offer.seat });
+  }
   c.say({ t: 'subDecline', code, seat: seatA });
   // رفض: يكمل بحثه، والمقعد ما يتعرض عليه مرة ثانية
   const d = await player();
   d.say({ t: 'search', mode: 4, score: 54, name: 'د', noSub: true });
   await until(() => d.last('room'));
-  assert.strictEqual(c.msgs.filter((m) => m.t === 'subOffer').length, 1);
+  await new Promise((r) => setTimeout(r, 150));
+  assert.strictEqual(c.msgs.filter((m) => m.t === 'subOffer' && m.seat === seatA).length, 1);
   // اللاعب الأصلي يقدر يرجع ما دام ما دخل بديل
   const a2 = await player();
   a2.say({ t: 'join', code, token: tokenA, name: 'أ' });

@@ -8,6 +8,7 @@ import 'package:flutter/services.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:web_socket_channel/web_socket_channel.dart';
 
+import 'billing.dart';
 import 'i18n.dart';
 import 'leaderboard.dart';
 import 'net.dart' show GameClient;
@@ -215,6 +216,7 @@ class Friends extends ChangeNotifier {
       _watchingXp = true;
       Progress.instance.addListener(_xpChanged);
     }
+    Billing.instance.reconnected(); // مشتريات تنتظر السيرفر
   }
 
   // الخبرة تتغير مع كل جولة، فنرسلها مرة وحدة بعد ما تهدا
@@ -279,6 +281,8 @@ class Friends extends ChangeNotifier {
         if (changed || !mapEquals(before, status)) notifyListeners();
       case 'hello' || 'loginNonce' || 'account' || 'accountSaved' || 'loggedOut' || 'accountDeleting':
         onAccount?.call(m);
+      case 'purchased':
+        Billing.instance.onServer(m);
       case 'counts':
         counts = (m['counts'] as Map).map((k, v) => MapEntry(k as String, (v as num).toInt()));
         notifyListeners();

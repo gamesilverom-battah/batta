@@ -12,7 +12,7 @@ class ShopItem {
   final String nameAr;
   String get name => tr(nameAr);
   final int price; // بالغوازي (0 = مجاني)
-  final String usd; // سعره بالفلوس الحقيقية (للعرض الحين، الشراء «قريباً»)
+  final String usd; // سعره بالدولار (يطلع إذا متجر Google Play مو جاهز؛ وإلا السعر من المتجر بعملة اللاعب)
   const ShopItem(this.id, this.kind, this.nameAr, this.price, this.usd);
 }
 
@@ -80,6 +80,7 @@ class Wallet extends ChangeNotifier {
   static const winBonus = 0.7; // الفايز يرجع له اللي حطه وفوقه 70%
 
   int balance = startBalance;
+  int nameCredits = 0; // تغييرات اسم انشرت بالدولار وما انستخدمت
   final Set<String> owned = {}; // 'char:khalfan' / 'table:blue' / 'bg:sand'
   String table = 'grey', bg = 'mat';
   int stake = 0; // المبلغ المختار للبحث الجاي
@@ -112,6 +113,7 @@ class Wallet extends ChangeNotifier {
     owned
       ..clear()
       ..addAll(p.getStringList('owned') ?? const []);
+    nameCredits = p.getInt('nameCredits') ?? 0;
     table = p.getString('tableTheme') ?? 'grey';
     bg = p.getString('bgTheme') ?? 'mat';
     _stakeRoom = p.getString('stakeRoom');
@@ -143,6 +145,7 @@ class Wallet extends ChangeNotifier {
     await p.setStringList('owned', owned.toList());
     await p.setString('tableTheme', table);
     await p.setString('bgTheme', bg);
+    await p.setInt('nameCredits', nameCredits);
   }
 
   Future<void> _clearStake(SharedPreferences p) async {
@@ -161,6 +164,30 @@ class Wallet extends ChangeNotifier {
     owned.add('${item.kind}:${item.id}');
     notifyListeners();
     _save();
+    return true;
+  }
+
+  /// غرض انشرى بالدولار (السيرفر تأكد منه): يصير له ويستخدمه، أو تغيير اسم ينضاف
+  Future<void> grantPaid(String item) async {
+    if (item == 'name') {
+      nameCredits++;
+    } else {
+      owned.add(item);
+      final i = item.indexOf(':');
+      final kind = item.substring(0, i), id = item.substring(i + 1);
+      if (kind == 'table') table = id;
+      if (kind == 'bg') bg = id;
+    }
+    notifyListeners();
+    await _save();
+  }
+
+  /// استخدم تغيير اسم مشترى
+  Future<bool> useNameCredit() async {
+    if (nameCredits <= 0) return false;
+    nameCredits--;
+    notifyListeners();
+    await _save();
     return true;
   }
 
